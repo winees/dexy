@@ -648,23 +648,100 @@ end
 local home = createPage("home")
 pageHeader(home, "INÍCIO", "pessoal")
 
-local avatarImage = new("ImageLabel", {
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    Image = "",
-    ScaleType = Enum.ScaleType.Fit,
-}, nil)
-
 local avatarFrame = new("Frame", {
     Size = UDim2.fromOffset(150, 172),
     Position = UDim2.fromOffset(0, 46),
     BackgroundColor3 = BLACK_2,
     BorderSizePixel = 0,
+    ClipsDescendants = true,
 }, home)
 addCorner(avatarFrame, 8)
 new("UIStroke", { Color = WHITE, Transparency = 0.75, Thickness = 1 }, avatarFrame)
-avatarImage.Parent = avatarFrame
-addCorner(avatarImage, 8)
+
+local avatarViewport = new("ViewportFrame", {
+    Name = "AvatarViewport",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Ambient = Color3.fromRGB(180, 180, 180),
+    LightColor = Color3.fromRGB(255, 255, 255),
+    LightDirection = Vector3.new(-1, -1, -1),
+}, avatarFrame)
+
+local avatarCamera = new("Camera", {
+    FieldOfView = 30,
+}, avatarViewport)
+avatarViewport.CurrentCamera = avatarCamera
+
+local avatarModel = nil
+local avatarDistance = 8
+local avatarSpinAngle = math.pi -- começa de frente
+
+local function refreshAvatarViewport()
+    local character = player.Character
+    if not character or not avatarViewport.Parent then
+        return
+    end
+
+    if avatarModel then
+        avatarModel:Destroy()
+        avatarModel = nil
+    end
+
+    local model = character:Clone()
+    model.PrimaryPart = model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChild("Torso")
+        or model:FindFirstChild("UpperTorso")
+
+    for _, obj in ipairs(model:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            obj.Anchored = true
+        elseif obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("Sound")
+            or obj:IsA("BillboardGui") or obj:IsA("Highlight") or obj:IsA("ForceField")
+            or obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+            obj:Destroy()
+        end
+    end
+
+    model.Parent = avatarViewport
+    avatarModel = model
+
+    local ok = pcall(function()
+        local _, size = model:GetBoundingBox()
+        local height = math.max(size.Y, 1)
+
+        model:PivotTo(CFrame.new(0, 0, 0))
+        local boxCF = model:GetBoundingBox()
+        model:PivotTo(model:GetPivot() + (Vector3.new(0, 0, 0) - boxCF.Position))
+
+        avatarDistance = (height * 0.5) / math.tan(math.rad(avatarCamera.FieldOfView * 0.5)) * 1.2
+        avatarCamera.CFrame = CFrame.lookAt(
+            Vector3.new(math.sin(avatarSpinAngle) * avatarDistance, 0, math.cos(avatarSpinAngle) * avatarDistance),
+            Vector3.new(0, 0, 0)
+        )
+    end)
+
+    if not ok then
+        avatarCamera.CFrame = CFrame.lookAt(Vector3.new(0, 0, -10), Vector3.new(0, 0, 0))
+    end
+end
+
+task.spawn(function()
+    while avatarViewport.Parent do
+        avatarSpinAngle = (avatarSpinAngle + math.rad(0.45)) % (math.pi * 2)
+        avatarCamera.CFrame = CFrame.lookAt(
+            Vector3.new(math.sin(avatarSpinAngle) * avatarDistance, 0, math.cos(avatarSpinAngle) * avatarDistance),
+            Vector3.new(0, 0, 0)
+        )
+        task.wait(0.03)
+    end
+end)
+
+player.CharacterAdded:Connect(function()
+    task.wait(1)
+    refreshAvatarViewport()
+end)
+
+refreshAvatarViewport()
 
 new("TextLabel", {
     Size = UDim2.new(1, -166, 0, 26),
@@ -10691,17 +10768,11 @@ end)
 -- ============================ STARTUP ==========================
 
 task.spawn(function()
-    local ok, url = pcall(function()
-        return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size420x420)
-    end)
-    if not ok or not url then
-        ok, url = pcall(function()
-            return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
-        end)
+    if not player.Character then
+        player.CharacterAdded:Wait()
     end
-    if ok and url and avatarImage then
-        avatarImage.Image = url
-    end
+    task.wait(0.5)
+    refreshAvatarViewport()
 end)
 
 loadVoiceSave()
