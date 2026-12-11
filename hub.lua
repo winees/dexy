@@ -117,6 +117,7 @@ local HubConfig = {
     walkSpeed = 16,
     jumpPower = 50,
     flySpeed = 70,
+    flyAnimation = "rbxassetid://507784897",
 }
 
 local function loadHubConfig()
@@ -185,12 +186,88 @@ end
 -- =========================== VOAR ==============================
 
 local flyConn, flyVelocity, flyGyro
+local flyAnimTrack, flyAnimInstance
+
+local function stopFlyAnimation()
+    if flyAnimTrack then
+        pcall(function()
+            flyAnimTrack:Stop(0.2)
+        end)
+        flyAnimTrack = nil
+    end
+    if flyAnimInstance then
+        flyAnimInstance:Destroy()
+        flyAnimInstance = nil
+    end
+end
+
+local function playFlyAnimation()
+    stopFlyAnimation()
+
+    local id = HubConfig.flyAnimation
+    if type(id) ~= "string" or id == "" then
+        return
+    end
+
+    local hum = getHumanoid()
+    if not hum then
+        return
+    end
+
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+
+    local animation = Instance.new("Animation")
+    animation.AnimationId = id
+    animation.Parent = hum
+
+    local ok, track = pcall(function()
+        return animator:LoadAnimation(animation)
+    end)
+
+    if not ok or not track then
+        animation:Destroy()
+        return
+    end
+
+    track.Looped = true
+    track.Priority = Enum.AnimationPriority.Action4
+
+    local played = pcall(function()
+        track:Play(0.25)
+    end)
+
+    if not played then
+        animation:Destroy()
+        return
+    end
+
+    flyAnimInstance = animation
+    flyAnimTrack = track
+end
+
+local function uprightCharacter()
+    local root = getRoot()
+    if not root then return end
+    local look = root.CFrame.LookVector
+    local flatLook = Vector3.new(look.X, 0, look.Z)
+    if flatLook.Magnitude > 0.01 then
+        root.CFrame = CFrame.lookAt(root.Position, root.Position + flatLook.Unit)
+    else
+        root.CFrame = CFrame.new(root.Position)
+    end
+end
 
 local function stopFly()
     flyState = false
     if flyConn then flyConn:Disconnect() flyConn = nil end
     if flyVelocity then flyVelocity:Destroy() flyVelocity = nil end
     if flyGyro then flyGyro:Destroy() flyGyro = nil end
+    stopFlyAnimation()
+    uprightCharacter()
 end
 
 local function startFly()
@@ -212,8 +289,10 @@ local function startFly()
     flyGyro.CFrame = root.CFrame
     flyGyro.Parent = root
 
+    playFlyAnimation()
+
     flyConn = RunService.RenderStepped:Connect(function()
-        if not flyVelocity then return end
+        if not flyVelocity or not flyGyro then return end
         local camera = getCamera()
         if not camera then return end
         local dir = Vector3.zero
@@ -223,7 +302,20 @@ local function startFly()
         if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += camera.CFrame.RightVector end
         if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0, 1, 0) end
-        flyVelocity.Velocity = dir.Magnitude > 0 and dir.Unit * flySpeed or Vector3.zero
+
+        if dir.Magnitude > 0 then
+            flyVelocity.Velocity = dir.Unit * flySpeed
+            local flat = Vector3.new(dir.X, 0, dir.Z)
+            if flat.Magnitude > 0.01 then
+                -- Deita o corpo na direção do voo (estilo super-herói).
+                flyGyro.CFrame = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+            else
+                flyGyro.CFrame = CFrame.new(root.Position)
+            end
+        else
+            flyVelocity.Velocity = Vector3.zero
+            flyGyro.CFrame = CFrame.new(root.Position)
+        end
     end)
     return true
 end
@@ -1415,6 +1507,50 @@ new("TextLabel", {
     TextSize = 9,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, movementPage)
+
+new("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 14),
+    Position = UDim2.fromOffset(0, 336),
+    BackgroundTransparency = 1,
+    Text = "ANIMAÇÃO DE VOO (ID)",
+    TextColor3 = WHITE,
+    Font = Enum.Font.GothamBold,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, movementPage)
+
+local flyAnimBox = new("TextBox", {
+    Size = UDim2.new(1, -96, 0, 26),
+    Position = UDim2.fromOffset(0, 352),
+    BackgroundColor3 = BLACK_2,
+    BorderSizePixel = 0,
+    Text = HubConfig.flyAnimation,
+    TextColor3 = WHITE,
+    PlaceholderText = "rbxassetid://...",
+    PlaceholderColor3 = GRAY,
+    Font = Enum.Font.Gotham,
+    TextSize = 9,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ClearTextOnFocus = false,
+}, movementPage)
+addCorner(flyAnimBox, 6)
+new("UIStroke", { Color = WHITE, Transparency = 0.75, Thickness = 1 }, flyAnimBox)
+new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, flyAnimBox)
+
+local flyAnimApply = outlinedButton(movementPage, "APLICAR", UDim2.new(1, -86, 0, 352), UDim2.fromOffset(86, 26), 9)
+
+flyAnimApply.MouseButton1Click:Connect(function()
+    local id = flyAnimBox.Text:gsub("%s+", "")
+    if id ~= "" and not id:find("://") and id:match("^%d+$") then
+        id = "rbxassetid://" .. id
+    end
+    HubConfig.flyAnimation = id
+    saveHubConfig()
+    if flyState then
+        playFlyAnimation()
+    end
+    notify(id == "" and "Animação de voo desativada." or "Animação de voo atualizada.")
+end)
 
 -- ============================ PESSOAS ==========================
 
