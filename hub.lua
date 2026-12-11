@@ -648,51 +648,6 @@ local root = new("Frame", {
 addCorner(root, 12)
 new("UIStroke", { Color = WHITE, Transparency = 0.55, Thickness = 1 }, root)
 
--- Fecha o hub ao clicar fora dele (e impede que o clique va para o jogo).
-local backdrop = new("TextButton", {
-    Name = "Backdrop",
-    Size = UDim2.fromScale(1, 1),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    AutoButtonColor = false,
-    Text = "",
-    Visible = false,
-    ZIndex = 0,
-}, gui)
-
-local function setHubVisible(visible)
-    root.Visible = visible
-    backdrop.Visible = visible
-end
-
-backdrop.MouseButton1Click:Connect(function()
-    setHubVisible(false)
-end)
-
-local minimizeButton = new("TextButton", {
-    Name = "Minimize",
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -38, 0, 12),
-    BackgroundColor3 = BLACK_2,
-    BorderSizePixel = 0,
-    AutoButtonColor = false,
-    Text = "",
-    ZIndex = 30,
-}, root)
-addCorner(minimizeButton, 7)
-new("UIStroke", { Color = WHITE, Transparency = 0.6, Thickness = 1 }, minimizeButton)
-new("Frame", {
-    Size = UDim2.fromOffset(12, 2),
-    Position = UDim2.fromScale(0.5, 0.5),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = WHITE,
-    BorderSizePixel = 0,
-}, minimizeButton)
-
-minimizeButton.MouseButton1Click:Connect(function()
-    setHubVisible(false)
-end)
-
 local function makeDraggable(handle, target)
     local dragging, dragStart, startPos
     handle.InputBegan:Connect(function(input)
@@ -838,7 +793,7 @@ new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 14),
     Position = UDim2.fromOffset(0, 396),
     BackgroundTransparency = 1,
-    Text = "Tecla ' ou clique fora fecha o hub",
+    Text = "Tecla ' abre e fecha o hub",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -890,8 +845,8 @@ local function pageHeader(page, title, extra)
     }, page)
     if extra then
         new("TextLabel", {
-            Size = UDim2.fromOffset(116, 24),
-            Position = UDim2.new(1, -156, 0, 0),
+            Size = UDim2.fromOffset(120, 24),
+            Position = UDim2.new(1, -120, 0, 0),
             BackgroundTransparency = 1,
             Text = extra,
             TextColor3 = GRAY,
@@ -11174,13 +11129,13 @@ if HUB_ICON ~= "" then
 end
 
 hubToggleButton.MouseButton1Click:Connect(function()
-    setHubVisible(not root.Visible)
+    root.Visible = not root.Visible
 end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.Quote or input.KeyCode == Enum.KeyCode.RightShift then
-        setHubVisible(not root.Visible)
+        root.Visible = not root.Visible
     elseif input.KeyCode == Enum.KeyCode.N then
         if setNoclipSwitch then
             setNoclipSwitch(not flags.noclip)
@@ -11191,7 +11146,7 @@ end)
 -- Se o menu nativo do Roblox abrir (ESC), minimiza o hub junto.
 pcall(function()
     game:GetService("GuiService").MenuOpened:Connect(function()
-        setHubVisible(false)
+        root.Visible = false
     end)
 end)
 
