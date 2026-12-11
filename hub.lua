@@ -1174,7 +1174,7 @@ new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 14),
     Position = UDim2.fromOffset(0, 340),
     BackgroundTransparency = 1,
-    Text = "Detector de voz best-effort • cronômetro de 5 min ao detectar suspensão",
+    Text = "Detector via API do Roblox • usa o tempo real da suspensão",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -10627,27 +10627,106 @@ local function saveVoiceUntil()
     end)
 end
 
-local function detectVoicePenalty()
-    local ok, body = pcall(function()
-        return game:HttpGet("https://voice.roblox.com/v1/settings")
+local function getVoiceCookie()
+    local cookie
+    pcall(function()
+        if type(getcookie) == "function" then
+            cookie = getcookie()
+        end
     end)
-    if not ok or type(body) ~= "string" then
-        return false, false
+    return cookie
+end
+
+local function httpGetVoiceSettings()
+    local url = "https://voice.roblox.com/v1/settings"
+    local cookie = getVoiceCookie()
+
+    local requestFn
+    pcall(function()
+        if type(syn) == "table" and type(syn.request) == "function" then
+            requestFn = syn.request
+        elseif type(http_request) == "function" then
+            requestFn = http_request
+        elseif type(request) == "function" then
+            requestFn = request
+        end
+    end)
+
+    if requestFn then
+        local ok, response = pcall(function()
+            local headers = { ["Accept"] = "application/json" }
+            if cookie and cookie ~= "" then
+                if cookie:find(".ROBLOSECURITY=", 1, true) then
+                    headers["Cookie"] = cookie
+                else
+                    headers["Cookie"] = ".ROBLOSECURITY=" .. cookie
+                end
+            end
+            return requestFn({
+                Url = url,
+                Method = "GET",
+                Headers = headers,
+            })
+        end)
+        if ok and type(response) == "table" and type(response.Body) == "string" and response.Body ~= "" then
+            return response.Body
+        end
     end
+
+    local ok, body = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if ok and type(body) == "string" and body ~= "" then
+        return body
+    end
+    return nil
+end
+
+local function parseVoiceBanUntil(decoded)
+    local value = decoded.bannedUntil
+    if type(value) == "table" then
+        return tonumber(value.Seconds or value.seconds)
+    elseif type(value) == "number" then
+        return value
+    elseif type(value) == "string" then
+        return tonumber(value)
+    end
+    return nil
+end
+
+local function detectVoicePenalty()
+    local body = httpGetVoiceSettings()
+    if not body then
+        return false, false, nil
+    end
+
     local decoded
     local decodeOk = pcall(function()
         decoded = game:GetService("HttpService"):JSONDecode(body)
     end)
     if not decodeOk or type(decoded) ~= "table" then
-        return false, false
+        return false, false, nil
     end
+
+    -- Resposta de erro (401/403) nao serve como "sem punicao".
+    if decoded.errors then
+        return false, false, nil
+    end
+    local hasVoiceFields = decoded.isVoiceEnabled ~= nil
+        or decoded.isUserOptIn ~= nil
+        or decoded.isUserEligible ~= nil
+        or decoded.isBanned ~= nil
+    if not hasVoiceFields then
+        return false, false, nil
+    end
+
     local suspended = decoded.isBanned == true
         or decoded.isSuspended == true
         or decoded.voiceBanned == true
         or decoded.moderationStatus == "Suspended"
         or (type(decoded.moderation) == "table"
             and (decoded.moderation.isBanned == true or decoded.moderation.isSuspended == true))
-    return suspended, true
+    return suspended, true, parseVoiceBanUntil(decoded)
 end
 
 local function startVoiceWatch()
@@ -10655,23 +10734,39 @@ local function startVoiceWatch()
         voiceStatusLabel.Text = "Suspensão detectada — aguardando liberação"
     end
     task.spawn(function()
+        local announcedFor = 0
+        local warnedUnreachable = false
         while true do
-            local suspended, reachable = detectVoicePenalty()
+            local suspended, reachable, banUntil = detectVoicePenalty()
             if suspended then
-                if voiceUntil <= os.time() then
-                    voiceUntil = os.time() + 300
+                local target = banUntil
+                if not target or target <= os.time() then
+                    target = os.time() + 300
+                end
+                if target > voiceUntil then
+                    voiceUntil = target
                     saveVoiceUntil()
-                    notify("Punição de voz detectada — cronômetro de 5 minutos iniciado.")
                 end
                 voiceStatusLabel.Text = "Suspenso — voz temporariamente bloqueada"
+                if announcedFor ~= voiceUntil then
+                    announcedFor = voiceUntil
+                    local remaining = math.max(1, voiceUntil - os.time())
+                    local mins = math.max(1, math.floor(remaining / 60 + 0.5))
+                    notify(string.format("Punição de voz detectada — liberação em ~%d min.", mins))
+                end
             elseif voiceUntil > os.time() then
                 voiceStatusLabel.Text = "Suspensão detectada — aguardando liberação"
             elseif reachable then
                 voiceStatusLabel.Text = "Nenhuma punição detectada"
+                announcedFor = 0
             else
                 voiceStatusLabel.Text = "Detector indisponível neste executor"
+                if not warnedUnreachable then
+                    warnedUnreachable = true
+                    warn("[DEXY] API de voz inacessivel. Suspensoes aplicadas pelo proprio jogo nao sao detectaveis.")
+                end
             end
-            task.wait(30)
+            task.wait(15)
         end
     end)
 end
