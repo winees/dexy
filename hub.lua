@@ -884,19 +884,68 @@ local avatarViewport = new("ViewportFrame", {
     LightDirection = Vector3.new(-1, -1, -1),
 }, avatarFrame)
 
+-- WorldModel melhora a renderizacao de personagens no ViewportFrame.
+local avatarWorld = new("WorldModel", { Name = "AvatarWorld" }, avatarViewport)
+
 local avatarCamera = new("Camera", {
     FieldOfView = 30,
 }, avatarViewport)
 avatarViewport.CurrentCamera = avatarCamera
 
+local avatarStatus = new("TextLabel", {
+    Name = "AvatarStatus",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "CARREGANDO AVATAR...",
+    TextColor3 = GRAY,
+    Font = Enum.Font.Gotham,
+    TextSize = 9,
+    ZIndex = 2,
+}, avatarFrame)
+
 local avatarModel = nil
 local avatarDistance = 8
 local avatarSpinAngle = math.pi -- começa de frente
 
-local function refreshAvatarViewport()
+local function setAvatarStatus(text)
+    if not avatarStatus or not avatarStatus.Parent then
+        return
+    end
+    avatarStatus.Text = text or ""
+    avatarStatus.Visible = text ~= nil and text ~= ""
+end
+
+local function refreshAvatarViewport(attempt)
+    attempt = attempt or 0
+
     local ok, err = pcall(function()
         local character = player.Character
         if not character or not avatarViewport.Parent then
+            return
+        end
+
+        local hrp = character:FindFirstChild("HumanoidRootPart")
+        local head = character:FindFirstChild("Head")
+        local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+        local appearanceReady = true
+        local okAppearance, hasAppearance = pcall(function()
+            return player:HasAppearanceLoaded()
+        end)
+        if okAppearance then
+            appearanceReady = hasAppearance
+        end
+
+        if not hrp or not head or not torso or not humanoid or not appearanceReady then
+            if attempt < 20 then
+                task.delay(0.5, function()
+                    refreshAvatarViewport(attempt + 1)
+                end)
+            else
+                setAvatarStatus("AVATAR INDISPONIVEL")
+                warn("[DEXY] Avatar nao carregou: personagem incompleto")
+            end
             return
         end
 
@@ -905,8 +954,23 @@ local function refreshAvatarViewport()
             avatarModel = nil
         end
 
-        local clone = character:Clone()
-        if not clone then
+        -- Personagens tem Archivable = false por padrao; sem isso Clone() falha.
+        local wasArchivable = character.Archivable
+        character.Archivable = true
+        local cloneOk, clone = pcall(function()
+            return character:Clone()
+        end)
+        character.Archivable = wasArchivable
+
+        if not cloneOk or not clone then
+            if attempt < 20 then
+                task.delay(0.5, function()
+                    refreshAvatarViewport(attempt + 1)
+                end)
+            else
+                setAvatarStatus("AVATAR INDISPONIVEL")
+                warn("[DEXY] Falha ao clonar personagem: " .. tostring(clone))
+            end
             return
         end
 
@@ -917,24 +981,30 @@ local function refreshAvatarViewport()
         for _, obj in ipairs(clone:GetDescendants()) do
             if obj:IsA("BasePart") then
                 obj.Anchored = true
+                obj.CanCollide = false
+                -- Em primeira pessoa o Roblox esconde o corpo com isso.
                 obj.LocalTransparencyModifier = 0
 
-                local parent = obj.Parent
-                local isAccessoryHandle = parent and parent:IsA("Accessory")
+                local objParent = obj.Parent
+                local isAccessoryHandle = objParent and objParent:IsA("Accessory")
                 local lowerName = string.lower(obj.Name)
                 local isHiddenHelper = lowerName:find("hitbox") or lowerName:find("invisible")
 
                 if not isAccessoryHandle and not isHiddenHelper and obj.Name ~= "HumanoidRootPart" then
-                    obj.Transparency = 0
+                    if obj.Transparency >= 0.95 then
+                        obj.Transparency = 0
+                    end
                 end
-            elseif obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("Sound")
-                or obj:IsA("BillboardGui") or obj:IsA("Highlight") or obj:IsA("ForceField")
-                or obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+            elseif obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("ModuleScript")
+                or obj:IsA("Sound") or obj:IsA("BillboardGui") or obj:IsA("Highlight")
+                or obj:IsA("ForceField") or obj:IsA("ParticleEmitter") or obj:IsA("Trail")
+                or obj:IsA("Beam") then
+                -- Dentro do WorldModel os scripts rodariam de verdade.
                 obj:Destroy()
             end
         end
 
-        clone.Parent = avatarViewport
+        clone.Parent = avatarWorld
         avatarModel = clone
 
         local boxOk = pcall(function()
@@ -956,11 +1026,13 @@ local function refreshAvatarViewport()
             avatarCamera.CFrame = CFrame.lookAt(Vector3.new(0, 0, -10), Vector3.new(0, 0, 0))
         end
 
+        setAvatarStatus(nil)
         print("[DEXY] avatar do viewport montado")
     end)
 
     if not ok then
         warn("[DEXY] Falha ao montar o avatar: " .. tostring(err))
+        setAvatarStatus("AVATAR INDISPONIVEL")
     end
 end
 
