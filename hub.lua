@@ -793,7 +793,7 @@ new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 14),
     Position = UDim2.fromOffset(0, 396),
     BackgroundTransparency = 1,
-    Text = "RightShift ou ESC oculta o hub",
+    Text = "RightShift ou o ícone oculta o hub",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -11133,10 +11133,6 @@ hubToggleButton.MouseButton1Click:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
-    if input.KeyCode == Enum.KeyCode.Escape then
-        root.Visible = false
-        return
-    end
     if processed then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
         root.Visible = not root.Visible
