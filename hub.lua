@@ -103,6 +103,85 @@ local flySpeed = 70
 local emoteSpeed = 1
 local currentEmoteTrack = nil
 
+-- ===================== CONFIGURAÇÕES ===========================
+
+local HUB_CONFIG_FILE = "dexy_config.json"
+local hubConfigLoaded = false
+local hubConfigSaveQueued = false
+
+local HubConfig = {
+    clicktp = false,
+    antiVoid = false,
+    noclip = false,
+    antiInvisible = false,
+    walkSpeed = 16,
+    jumpPower = 50,
+    flySpeed = 70,
+}
+
+local function loadHubConfig()
+    local ok, content = pcall(function()
+        if isfile and isfile(HUB_CONFIG_FILE) then
+            return readfile(HUB_CONFIG_FILE)
+        end
+    end)
+    if not ok or type(content) ~= "string" or content == "" then
+        return
+    end
+
+    local decodedOk, decoded = pcall(function()
+        return game:GetService("HttpService"):JSONDecode(content)
+    end)
+    if not decodedOk or type(decoded) ~= "table" then
+        return
+    end
+
+    for key, value in pairs(decoded) do
+        if HubConfig[key] ~= nil and type(value) == type(HubConfig[key]) then
+            HubConfig[key] = value
+        end
+    end
+    hubConfigLoaded = true
+end
+
+local function saveHubConfig()
+    if hubConfigSaveQueued then return end
+    hubConfigSaveQueued = true
+    task.delay(0.4, function()
+        hubConfigSaveQueued = false
+        pcall(function()
+            if writefile then
+                writefile(HUB_CONFIG_FILE, game:GetService("HttpService"):JSONEncode(HubConfig))
+            end
+        end)
+    end)
+end
+
+loadHubConfig()
+
+HubConfig.walkSpeed = math.clamp(tonumber(HubConfig.walkSpeed) or 16, 8, 120)
+HubConfig.jumpPower = math.clamp(tonumber(HubConfig.jumpPower) or 50, 20, 250)
+HubConfig.flySpeed = math.clamp(tonumber(HubConfig.flySpeed) or 70, 20, 200)
+
+if hubConfigLoaded then
+    walkOverride = HubConfig.walkSpeed
+    jumpOverride = HubConfig.jumpPower
+    flySpeed = HubConfig.flySpeed
+
+    local savedHum = getHumanoid()
+    if savedHum then
+        savedHum.WalkSpeed = walkOverride
+        savedHum.UseJumpPower = true
+        savedHum.JumpPower = jumpOverride
+    end
+else
+    local currentHum = getHumanoid()
+    if currentHum then
+        HubConfig.walkSpeed = math.clamp(math.floor(currentHum.WalkSpeed + 0.5), 8, 120)
+        HubConfig.jumpPower = math.clamp(math.floor((currentHum.JumpPower or 50) + 0.5), 20, 250)
+    end
+end
+
 -- =========================== VOAR ==============================
 
 local flyConn, flyVelocity, flyGyro
@@ -257,6 +336,23 @@ local function setAntiInvisible(on)
         antiInvisOriginal = setmetatable({}, { __mode = "k" })
     end
 end
+
+-- Ligar no início o que foi salvo no arquivo de configuração.
+local function applyHubConfig()
+    flags.clicktp = HubConfig.clicktp
+    flags.noclip = HubConfig.noclip
+    if HubConfig.antiVoid then
+        setAntiVoid(true)
+    end
+    if HubConfig.noclip then
+        setNoclip(true)
+    end
+    if HubConfig.antiInvisible then
+        setAntiInvisible(true)
+    end
+end
+
+applyHubConfig()
 
 -- ========================= CLICK TP ============================
 
@@ -1100,28 +1196,36 @@ local function createSwitchRow(parent, y, title, desc, initial, onChange)
     return row, setEnabled
 end
 
-createSwitchRow(exploitsPage, 48, "CLICK TP", "Ctrl + clique esquerdo teleporta até o ponto", false, function(on)
+createSwitchRow(exploitsPage, 48, "CLICK TP", "Ctrl + clique esquerdo teleporta até o ponto", HubConfig.clicktp, function(on)
     flags.clicktp = on
+    HubConfig.clicktp = on
+    saveHubConfig()
 end)
 
-createSwitchRow(exploitsPage, 100, "ANTI-VOID", "Volta à última posição segura ao cair no void", false, function(on)
+createSwitchRow(exploitsPage, 100, "ANTI-VOID", "Volta à última posição segura ao cair no void", HubConfig.antiVoid, function(on)
+    HubConfig.antiVoid = on
     setAntiVoid(on)
+    saveHubConfig()
 end)
 
-local noclipRow, setNoclipSwitch = createSwitchRow(exploitsPage, 152, "NOCLIP", "Atravessa paredes e objetos (tecla N)", false, function(on)
+local noclipRow, setNoclipSwitch = createSwitchRow(exploitsPage, 152, "NOCLIP", "Atravessa paredes e objetos (tecla N)", HubConfig.noclip, function(on)
     flags.noclip = on
+    HubConfig.noclip = on
     setNoclip(on)
+    saveHubConfig()
 end)
 
-createSwitchRow(exploitsPage, 204, "ANTI-INVISÍVEL", "Deixa jogadores invisíveis visíveis para você", false, function(on)
+createSwitchRow(exploitsPage, 204, "ANTI-INVISÍVEL", "Deixa jogadores invisíveis visíveis para você", HubConfig.antiInvisible, function(on)
+    HubConfig.antiInvisible = on
     setAntiInvisible(on)
+    saveHubConfig()
 end)
 
 new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 16),
     Position = UDim2.fromOffset(0, 268),
     BackgroundTransparency = 1,
-    Text = "Apenas recursos que afetam você mesmo.",
+    Text = "Apenas recursos que afetam você mesmo. Configurações salvas automaticamente.",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -1239,27 +1343,32 @@ local function createSlider(parent, y, labelText, minValue, maxValue, initialVal
     render()
 end
 
-local initialHum = getHumanoid()
-local initialWalk = initialHum and math.floor(initialHum.WalkSpeed + 0.5) or 16
-local initialJump = initialHum and math.floor(initialHum.JumpPower + 0.5) or 50
+local initialWalk = HubConfig.walkSpeed
+local initialJump = HubConfig.jumpPower
 
 createSlider(movementPage, 44, "WALK SPEED", 8, 120, initialWalk, function(value)
     walkOverride = value
+    HubConfig.walkSpeed = value
     local hum = getHumanoid()
     if hum then hum.WalkSpeed = value end
+    saveHubConfig()
 end)
 
 createSlider(movementPage, 100, "JUMP POWER", 20, 250, initialJump, function(value)
     jumpOverride = value
+    HubConfig.jumpPower = value
     local hum = getHumanoid()
     if hum then
         hum.UseJumpPower = true
         hum.JumpPower = value
     end
+    saveHubConfig()
 end)
 
 createSlider(movementPage, 156, "FLY SPEED", 20, 200, flySpeed, function(value)
     flySpeed = value
+    HubConfig.flySpeed = value
+    saveHubConfig()
 end)
 
 local flyButton = outlinedButton(movementPage, "VOAR: OFF", UDim2.fromOffset(0, 220), UDim2.new(0.5, -4, 0, 34), 11)
