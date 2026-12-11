@@ -858,6 +858,8 @@ local function pageHeader(page, title, extra)
     divider(page, UDim2.fromOffset(0, 32))
 end
 
+print("[DEXY] boot 1/8 - interface criada")
+
 -- ============================= HOME ============================
 
 local home = createPage("home")
@@ -892,51 +894,61 @@ local avatarDistance = 8
 local avatarSpinAngle = math.pi -- começa de frente
 
 local function refreshAvatarViewport()
-    local character = player.Character
-    if not character or not avatarViewport.Parent then
-        return
-    end
-
-    if avatarModel then
-        avatarModel:Destroy()
-        avatarModel = nil
-    end
-
-    local model = character:Clone()
-    model.PrimaryPart = model:FindFirstChild("HumanoidRootPart")
-        or model:FindFirstChild("Torso")
-        or model:FindFirstChild("UpperTorso")
-
-    for _, obj in ipairs(model:GetDescendants()) do
-        if obj:IsA("BasePart") then
-            obj.Anchored = true
-        elseif obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("Sound")
-            or obj:IsA("BillboardGui") or obj:IsA("Highlight") or obj:IsA("ForceField")
-            or obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
-            obj:Destroy()
+    local ok, err = pcall(function()
+        local character = player.Character
+        if not character or not avatarViewport.Parent then
+            return
         end
-    end
 
-    model.Parent = avatarViewport
-    avatarModel = model
+        if avatarModel then
+            avatarModel:Destroy()
+            avatarModel = nil
+        end
 
-    local ok = pcall(function()
-        local _, size = model:GetBoundingBox()
-        local height = math.max(size.Y, 1)
+        local clone = character:Clone()
+        if not clone then
+            return
+        end
 
-        model:PivotTo(CFrame.new(0, 0, 0))
-        local boxCF = model:GetBoundingBox()
-        model:PivotTo(model:GetPivot() + (Vector3.new(0, 0, 0) - boxCF.Position))
+        clone.PrimaryPart = clone:FindFirstChild("HumanoidRootPart")
+            or clone:FindFirstChild("Torso")
+            or clone:FindFirstChild("UpperTorso")
 
-        avatarDistance = (height * 0.5) / math.tan(math.rad(avatarCamera.FieldOfView * 0.5)) * 1.2
-        avatarCamera.CFrame = CFrame.lookAt(
-            Vector3.new(math.sin(avatarSpinAngle) * avatarDistance, 0, math.cos(avatarSpinAngle) * avatarDistance),
-            Vector3.new(0, 0, 0)
-        )
+        for _, obj in ipairs(clone:GetDescendants()) do
+            if obj:IsA("BasePart") then
+                obj.Anchored = true
+            elseif obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("Sound")
+                or obj:IsA("BillboardGui") or obj:IsA("Highlight") or obj:IsA("ForceField")
+                or obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+                obj:Destroy()
+            end
+        end
+
+        clone.Parent = avatarViewport
+        avatarModel = clone
+
+        local boxOk = pcall(function()
+            local _, size = clone:GetBoundingBox()
+            local height = math.max(size.Y, 1)
+
+            clone:PivotTo(CFrame.new(0, 0, 0))
+            local boxCF = clone:GetBoundingBox()
+            clone:PivotTo(clone:GetPivot() + (Vector3.new(0, 0, 0) - boxCF.Position))
+
+            avatarDistance = (height * 0.5) / math.tan(math.rad(avatarCamera.FieldOfView * 0.5)) * 1.2
+            avatarCamera.CFrame = CFrame.lookAt(
+                Vector3.new(math.sin(avatarSpinAngle) * avatarDistance, 0, math.cos(avatarSpinAngle) * avatarDistance),
+                Vector3.new(0, 0, 0)
+            )
+        end)
+
+        if not boxOk then
+            avatarCamera.CFrame = CFrame.lookAt(Vector3.new(0, 0, -10), Vector3.new(0, 0, 0))
+        end
     end)
 
     if not ok then
-        avatarCamera.CFrame = CFrame.lookAt(Vector3.new(0, 0, -10), Vector3.new(0, 0, 0))
+        warn("[DEXY] Falha ao montar o avatar: " .. tostring(err))
     end
 end
 
@@ -1119,6 +1131,8 @@ notify = function(message)
         end
     end)
 end
+
+print("[DEXY] boot 2/8 - home criada")
 
 -- =========================== SERVIDORES ========================
 
@@ -1323,6 +1337,8 @@ new("TextLabel", {
     TextSize = 9,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, exploitsPage)
+
+print("[DEXY] boot 3/8 - exploits configurados")
 
 -- =========================== MOVIMENTO =========================
 
@@ -1552,6 +1568,8 @@ flyAnimApply.MouseButton1Click:Connect(function()
     notify(id == "" and "Animação de voo desativada." or "Animação de voo atualizada.")
 end)
 
+print("[DEXY] boot 4/8 - movimento e voo")
+
 -- ============================ PESSOAS ==========================
 
 local peoplePage = createPage("people")
@@ -1726,6 +1744,8 @@ new("TextLabel", {
     TextXAlignment = Enum.TextXAlignment.Left,
     TextWrapped = true,
 }, emotesPage)
+
+print("[DEXY] boot 5/8 - paginas criadas")
 
 -- O script do 7yd7 fica inteiro aqui dentro. A função evita o limite de
 -- 200 variáveis locais por função do Luau (inline no chunk ele estourava).
@@ -10256,6 +10276,8 @@ end
     end)
 end
 
+print("[DEXY] boot 6/8 - modulo 7yd7 pronto")
+
 -- ============================ LOADING ==========================
 
 -- Ícone exibido no loading e no botão flutuante.
@@ -10453,6 +10475,8 @@ end
 if HUB_LOADING_TIME > 0 then
     showLoading(HUB_LOADING_TIME)
 end
+
+print("[DEXY] boot 7/8 - loading criado")
 
 openEmotes7yd7 = function(mode)
     local api = getgenv().__HubEmotes7yd7
@@ -11060,3 +11084,5 @@ loadVoiceSave()
 showPage("home")
 startVoiceWatch()
 refreshFlyButton()
+
+print("[DEXY] boot 8/8 - completo")
