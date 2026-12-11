@@ -917,6 +917,16 @@ local function refreshAvatarViewport()
         for _, obj in ipairs(clone:GetDescendants()) do
             if obj:IsA("BasePart") then
                 obj.Anchored = true
+                obj.LocalTransparencyModifier = 0
+
+                local parent = obj.Parent
+                local isAccessoryHandle = parent and parent:IsA("Accessory")
+                local lowerName = string.lower(obj.Name)
+                local isHiddenHelper = lowerName:find("hitbox") or lowerName:find("invisible")
+
+                if not isAccessoryHandle and not isHiddenHelper and obj.Name ~= "HumanoidRootPart" then
+                    obj.Transparency = 0
+                end
             elseif obj:IsA("Script") or obj:IsA("LocalScript") or obj:IsA("Sound")
                 or obj:IsA("BillboardGui") or obj:IsA("Highlight") or obj:IsA("ForceField")
                 or obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
@@ -945,6 +955,8 @@ local function refreshAvatarViewport()
         if not boxOk then
             avatarCamera.CFrame = CFrame.lookAt(Vector3.new(0, 0, -10), Vector3.new(0, 0, 0))
         end
+
+        print("[DEXY] avatar do viewport montado")
     end)
 
     if not ok then
