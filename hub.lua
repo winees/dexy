@@ -9,7 +9,7 @@
       PESSOAS    — lista por nome de exibição + ações
       EMOTES     — emotes padrão gratuitos
 
-    Abra e feche o hub pelo icone flutuante.
+    Atalho: F1 mostra/oculta o hub.
     Uso pessoal. Executor viola os Termos de Uso do Roblox.
 ]]
 
@@ -793,7 +793,7 @@ new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 14),
     Position = UDim2.fromOffset(0, 396),
     BackgroundTransparency = 1,
-    Text = "Clique no ícone para abrir/fechar",
+    Text = "F1 abre e fecha o hub",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -11133,6 +11133,10 @@ hubToggleButton.MouseButton1Click:Connect(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
+    if input.KeyCode == Enum.KeyCode.F1 then
+        root.Visible = not root.Visible
+        return
+    end
     if processed then return end
     if input.KeyCode == Enum.KeyCode.N then
         if setNoclipSwitch then
