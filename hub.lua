@@ -1057,16 +1057,20 @@ local function createSwitchRow(parent, y, title, desc, initial, onChange)
         }):Play()
     end
 
-    hit.MouseButton1Click:Connect(function()
-        enabled = not enabled
+    local function setEnabled(value)
+        enabled = value and true or false
         render()
         onChange(enabled)
+    end
+
+    hit.MouseButton1Click:Connect(function()
+        setEnabled(not enabled)
     end)
 
     render()
     divider(parent, UDim2.fromOffset(0, y + 51))
 
-    return row
+    return row, setEnabled
 end
 
 createSwitchRow(exploitsPage, 48, "CLICK TP", "Ctrl + clique esquerdo teleporta até o ponto", false, function(on)
@@ -1077,7 +1081,8 @@ createSwitchRow(exploitsPage, 100, "ANTI-VOID", "Volta à última posição segu
     setAntiVoid(on)
 end)
 
-createSwitchRow(exploitsPage, 152, "NOCLIP", "Atravessa paredes e objetos", false, function(on)
+local noclipRow, setNoclipSwitch = createSwitchRow(exploitsPage, 152, "NOCLIP", "Atravessa paredes e objetos (tecla N)", false, function(on)
+    flags.noclip = on
     setNoclip(on)
 end)
 
@@ -10755,6 +10760,10 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
         root.Visible = not root.Visible
+    elseif input.KeyCode == Enum.KeyCode.N then
+        if setNoclipSwitch then
+            setNoclipSwitch(not flags.noclip)
+        end
     end
 end)
 
