@@ -9,7 +9,7 @@
       PESSOAS    — lista por nome de exibição + ações
       EMOTES     — emotes padrão gratuitos
 
-    Atalho: tecla ' mostra/oculta o hub.
+    Abra e feche o hub pelo icone flutuante.
     Uso pessoal. Executor viola os Termos de Uso do Roblox.
 ]]
 
@@ -793,7 +793,7 @@ new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 14),
     Position = UDim2.fromOffset(0, 396),
     BackgroundTransparency = 1,
-    Text = "Tecla ' abre e fecha o hub",
+    Text = "Clique no ícone para abrir/fechar",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -11134,9 +11134,7 @@ end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if input.KeyCode == Enum.KeyCode.Quote or input.KeyCode == Enum.KeyCode.RightShift then
-        root.Visible = not root.Visible
-    elseif input.KeyCode == Enum.KeyCode.N then
+    if input.KeyCode == Enum.KeyCode.N then
         if setNoclipSwitch then
             setNoclipSwitch(not flags.noclip)
         end
