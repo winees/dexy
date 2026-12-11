@@ -206,6 +206,17 @@ end
 -- ======================= ANTI-INVISÍVEL ========================
 
 local antiInvisRunning = false
+local antiInvisOriginal = setmetatable({}, { __mode = "k" })
+
+local function isRevealablePart(part)
+    if not part:IsA("BasePart") then return false end
+    if part.Name == "HumanoidRootPart" then return false end
+    local parent = part.Parent
+    if parent and parent:IsA("Accessory") then return false end
+    local lowerName = string.lower(part.Name)
+    if lowerName:find("hitbox") or lowerName:find("invisible") then return false end
+    return true
+end
 
 local function setAntiInvisible(on)
     if on then
@@ -213,21 +224,37 @@ local function setAntiInvisible(on)
         antiInvisRunning = true
         task.spawn(function()
             while antiInvisRunning do
-                local char = getCharacter()
-                if char then
-                    for _, part in ipairs(char:GetDescendants()) do
-                        if part:IsA("BasePart") and part.Parent == char and part.Name ~= "HumanoidRootPart" then
-                            if part.Transparency > 0.01 then
-                                part.Transparency = 0
+                for _, other in ipairs(Players:GetPlayers()) do
+                    if other ~= player then
+                        local char = other.Character
+                        if char then
+                            for _, part in ipairs(char:GetDescendants()) do
+                                if isRevealablePart(part) then
+                                    if part.Transparency > 0.01 then
+                                        if antiInvisOriginal[part] == nil then
+                                            antiInvisOriginal[part] = part.Transparency
+                                        end
+                                        part.Transparency = 0
+                                    end
+                                    if part.LocalTransparencyModifier ~= 0 then
+                                        part.LocalTransparencyModifier = 0
+                                    end
+                                end
                             end
                         end
                     end
                 end
-                task.wait(0.25)
+                task.wait(0.05)
             end
         end)
     else
         antiInvisRunning = false
+        for part, original in pairs(antiInvisOriginal) do
+            if part and part.Parent and math.abs(part.Transparency) < 0.01 then
+                part.Transparency = original
+            end
+        end
+        antiInvisOriginal = setmetatable({}, { __mode = "k" })
     end
 end
 
@@ -1086,7 +1113,7 @@ local noclipRow, setNoclipSwitch = createSwitchRow(exploitsPage, 152, "NOCLIP", 
     setNoclip(on)
 end)
 
-createSwitchRow(exploitsPage, 204, "ANTI-INVISÍVEL", "Restaura a visibilidade do seu personagem", false, function(on)
+createSwitchRow(exploitsPage, 204, "ANTI-INVISÍVEL", "Deixa jogadores invisíveis visíveis para você", false, function(on)
     setAntiInvisible(on)
 end)
 
