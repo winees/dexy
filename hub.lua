@@ -10638,52 +10638,36 @@ end
 
 local hubToggleButton = new("TextButton", {
     Name = "HubToggle",
-    Size = UDim2.fromOffset(104, 30),
-    Position = UDim2.new(0, 12, 1, -42),
+    Size = UDim2.fromOffset(32, 32),
+    Position = UDim2.new(0, 12, 1, -44),
     BackgroundColor3 = BLACK_2,
     BorderSizePixel = 0,
     AutoButtonColor = false,
-    Text = "",
+    Text = HUB_ICON == "" and "D" or "",
     TextColor3 = WHITE,
+    Font = Enum.Font.GothamBold,
+    TextSize = 13,
     ZIndex = 50,
 }, gui)
-addCorner(hubToggleButton, 6)
+addCorner(hubToggleButton, 8)
 new("UIStroke", { Color = WHITE, Transparency = 0.55, Thickness = 1 }, hubToggleButton)
 
-local hubToggleTextOffset = 8
 if HUB_ICON ~= "" then
     new("ImageLabel", {
         Name = "Icon",
-        Size = UDim2.fromOffset(18, 18),
-        Position = UDim2.fromOffset(8, 6),
+        Size = UDim2.fromOffset(20, 20),
+        Position = UDim2.fromScale(0.5, 0.5),
+        AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundTransparency = 1,
         Image = HUB_ICON,
         ImageColor3 = WHITE,
         ScaleType = Enum.ScaleType.Fit,
         ZIndex = 51,
     }, hubToggleButton)
-    hubToggleTextOffset = 30
 end
-
-local hubToggleLabel = new("TextLabel", {
-    Name = "Label",
-    Size = UDim2.new(1, -(hubToggleTextOffset + 6), 1, 0),
-    Position = UDim2.fromOffset(hubToggleTextOffset, 0),
-    BackgroundTransparency = 1,
-    Text = root.Visible and "FECHAR HUB" or "ABRIR HUB",
-    TextColor3 = WHITE,
-    Font = Enum.Font.GothamBold,
-    TextSize = 9,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    ZIndex = 51,
-}, hubToggleButton)
 
 hubToggleButton.MouseButton1Click:Connect(function()
     root.Visible = not root.Visible
-end)
-
-root:GetPropertyChangedSignal("Visible"):Connect(function()
-    hubToggleLabel.Text = root.Visible and "FECHAR HUB" or "ABRIR HUB"
 end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
