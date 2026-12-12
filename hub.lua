@@ -4,12 +4,12 @@
     Abas:
       INÍCIO     — avatar grande, FPS, ping, jogadores, servidores, voz
       AMIGOS     — amigos no servidor (stalk / alvo / tp)
-      EXPLOITS   — click tp, anti-void, noclip, anti-invisível
+      EXPLOITS   — click tp, anti-void, noclip, anti-invisível, anti-fling
       MOVIMENTO  — walk, jump, fly, respawn, checkpoint
       PESSOAS    — lista por nome de exibição + ações
       EMOTES     — emotes padrão gratuitos
 
-    Atalho: F1 mostra/oculta o hub.
+    Atalhos: F1 mostra/oculta o hub, N noclip, J anti-fling.
     Uso pessoal. Executor viola os Termos de Uso do Roblox.
 ]]
 
@@ -93,7 +93,7 @@ end
 
 -- ============================ ESTADO ===========================
 
-local flags = { clicktp = false }
+local flags = { clicktp = false, antiFling = false }
 local checkpointCF = nil
 local lastSafeCF = nil
 local walkOverride = nil
@@ -114,6 +114,7 @@ local HubConfig = {
     antiVoid = false,
     noclip = false,
     antiInvisible = false,
+    antiFling = false,
     walkSpeed = 16,
     jumpPower = 50,
     flySpeed = 70,
@@ -1386,6 +1387,414 @@ local function createSwitchRow(parent, y, title, desc, initial, onChange)
     return row, setEnabled
 end
 
+-- ===================== MÓDULO ANTI-FLING (J) ===================
+-- O código pesado fica em modules/antifling.lua e só é baixado na
+-- primeira ativação. O loader define DEXY_BASE_URL para manter o
+-- módulo ao lado do hub, mesmo se o link do hub mudar.
+
+local HUB_BASE_URL = "https://raw.githubusercontent.com/winees/dexy/main/"
+do
+    local ok, base = pcall(function()
+        return getgenv and getgenv().DEXY_BASE_URL
+    end)
+    if ok and type(base) == "string" and base ~= "" then
+        HUB_BASE_URL = base
+    end
+    if not HUB_BASE_URL:match("/$") then
+        HUB_BASE_URL = HUB_BASE_URL .. "/"
+    end
+end
+
+local ANTI_FLING_MODULE_URL = HUB_BASE_URL .. "modules/antifling.lua"
+
+local antiFlingModule = nil
+local antiFlingLoading = false
+local antiFlingDesired = false
+local antiFlingLoadToken = 0
+local setAntiFlingSwitch
+
+local function callAntiFling(method)
+    if type(antiFlingModule) ~= "table" then
+        return false, "módulo não carregado"
+    end
+
+    local fn = antiFlingModule[method]
+    if type(fn) ~= "function" then
+        return false, "método " .. tostring(method) .. " ausente"
+    end
+
+    local ok, err = pcall(fn)
+    if not ok then
+        warn("[DEXY] anti-fling " .. tostring(method) .. ": " .. tostring(err))
+        return false, err
+    end
+
+    return true
+end
+
+local function failAntiFling(reason)
+    antiFlingDesired = false
+    flags.antiFling = false
+    HubConfig.antiFling = false
+    saveHubConfig()
+
+    if setAntiFlingSwitch then
+        setAntiFlingSwitch(false)
+    end
+
+    notify("ANTI-FLING: " .. tostring(reason))
+end
+
+-- Compila uma fonte remota e valida o contrato do módulo.
+local function compileAntiFlingSource(source)
+    if type(source) ~= "string" or source == "" then
+        return nil, "resposta vazia"
+    end
+
+    local head = source:sub(1, 64):lower()
+    if head:find("404", 1, true)
+        or head:find("<!doctype", 1, true)
+        or head:find("<html", 1, true) then
+        return nil, "módulo não encontrado no servidor"
+    end
+
+    if type(loadstring) ~= "function" then
+        return nil, "loadstring indisponível"
+    end
+
+    local chunk, err = loadstring(source)
+    if not chunk then
+        return nil, "erro de sintaxe: " .. tostring(err)
+    end
+
+    local runOk, module = pcall(chunk)
+    if not runOk then
+        return nil, "erro ao executar: " .. tostring(module)
+    end
+
+    if type(module) ~= "table"
+        or type(module.Enable) ~= "function"
+        or type(module.Disable) ~= "function" then
+        return nil, "módulo inválido"
+    end
+
+    return module
+end
+
+-- Cópia de segurança carregada se o modules/antifling.lua ainda não
+-- estiver hospedado. A versão oficial continua sendo o arquivo remoto.
+local function createFallbackAntiFlingModule()
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local player = Players.LocalPlayer
+
+    local enabled = false
+    local connections = {}
+    local characterConnections = {}
+    local watchedCharacter = nil
+    local heartbeatConn = nil
+
+    local function getHumanoid(character)
+        if not character then
+            return nil
+        end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            return humanoid
+        end
+        humanoid = character:FindFirstChild("Humanoid")
+        if humanoid and humanoid:IsA("Humanoid") then
+            return humanoid
+        end
+        return nil
+    end
+
+    local function resetHumanoid(humanoid)
+        if not humanoid then
+            return
+        end
+        local health = humanoid.Health
+        if health and health <= 0 then
+            return
+        end
+        pcall(function()
+            humanoid.PlatformStand = false
+        end)
+        local ok, state = pcall(function()
+            return humanoid:GetState()
+        end)
+        if ok and (state == Enum.HumanoidStateType.Ragdoll
+            or state == Enum.HumanoidStateType.FallingDown) then
+            pcall(function()
+                humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+        end
+    end
+
+    local function clearFlingForces(character)
+        if not character then
+            return
+        end
+        local ok, descendants = pcall(function()
+            return character:GetDescendants()
+        end)
+        if not ok or type(descendants) ~= "table" then
+            return
+        end
+        for _, object in ipairs(descendants) do
+            local isFlingForce = false
+            pcall(function()
+                isFlingForce = object:IsA("BodyAngularVelocity")
+                    or object:IsA("BodyVelocity")
+            end)
+            if isFlingForce then
+                pcall(function()
+                    object:Destroy()
+                end)
+            end
+        end
+    end
+
+    local function resetCharacterConnections()
+        for _, connection in ipairs(characterConnections) do
+            pcall(function()
+                connection:Disconnect()
+            end)
+        end
+        characterConnections = {}
+    end
+
+    local function watchCharacter(character)
+        if not character or character == watchedCharacter then
+            return
+        end
+        watchedCharacter = character
+        resetCharacterConnections()
+
+        local humanoid = getHumanoid(character)
+        if humanoid then
+            if humanoid.StateChanged then
+                table.insert(characterConnections, humanoid.StateChanged:Connect(function(_, newState)
+                    if enabled and (newState == Enum.HumanoidStateType.Ragdoll
+                        or newState == Enum.HumanoidStateType.FallingDown) then
+                        resetHumanoid(humanoid)
+                    end
+                end))
+            end
+            if humanoid.GetPropertyChangedSignal then
+                table.insert(characterConnections, humanoid:GetPropertyChangedSignal("PlatformStand"):Connect(function()
+                    if enabled and humanoid.PlatformStand then
+                        humanoid.PlatformStand = false
+                    end
+                end))
+            end
+        end
+
+        local addedSignal = character.DescendantAdded or character.ChildAdded
+        if addedSignal then
+            table.insert(characterConnections, addedSignal:Connect(function(child)
+                if not enabled then
+                    return
+                end
+                local isFlingForce = false
+                pcall(function()
+                    isFlingForce = child:IsA("BodyAngularVelocity")
+                        or child:IsA("BodyVelocity")
+                end)
+                if isFlingForce then
+                    pcall(function()
+                        child:Destroy()
+                    end)
+                end
+            end))
+        end
+    end
+
+    local function handleCharacter(character)
+        if not enabled or not character then
+            return
+        end
+        watchCharacter(character)
+        clearFlingForces(character)
+        resetHumanoid(getHumanoid(character))
+    end
+
+    local function disconnectAll()
+        for _, connection in ipairs(connections) do
+            pcall(function()
+                connection:Disconnect()
+            end)
+        end
+        connections = {}
+        resetCharacterConnections()
+        if heartbeatConn then
+            pcall(function()
+                heartbeatConn:Disconnect()
+            end)
+            heartbeatConn = nil
+        end
+        watchedCharacter = nil
+    end
+
+    local Module = {}
+
+    function Module.Enable()
+        if enabled then
+            return
+        end
+        enabled = true
+
+        handleCharacter(player.Character)
+        table.insert(connections, player.CharacterAdded:Connect(function(character)
+            if enabled then
+                handleCharacter(character)
+            end
+        end))
+
+        heartbeatConn = RunService.Heartbeat:Connect(function()
+            if not enabled then
+                return
+            end
+            local character = player.Character
+            if character and character ~= watchedCharacter then
+                handleCharacter(character)
+            end
+            local humanoid = getHumanoid(character)
+            if not humanoid then
+                return
+            end
+            if humanoid.PlatformStand then
+                humanoid.PlatformStand = false
+            end
+            local ok, state = pcall(function()
+                return humanoid:GetState()
+            end)
+            if ok and (state == Enum.HumanoidStateType.Ragdoll
+                or state == Enum.HumanoidStateType.FallingDown) then
+                resetHumanoid(humanoid)
+            end
+        end)
+    end
+
+    function Module.Disable()
+        if not enabled then
+            return
+        end
+        enabled = false
+        disconnectAll()
+    end
+
+    function Module.Toggle()
+        if enabled then
+            Module.Disable()
+        else
+            Module.Enable()
+        end
+        return enabled
+    end
+
+    function Module.IsEnabled()
+        return enabled
+    end
+
+    Module.Name = "ANTI-FLING"
+    Module.Version = "fallback-1.0.0"
+
+    return Module
+end
+
+local function requestAntiFlingModule()
+    if antiFlingModule or antiFlingLoading then
+        return
+    end
+
+    antiFlingLoading = true
+    antiFlingLoadToken += 1
+    local token = antiFlingLoadToken
+
+    task.spawn(function()
+        local ok, source = pcall(function()
+            return game:HttpGet(ANTI_FLING_MODULE_URL)
+        end)
+
+        if token ~= antiFlingLoadToken then
+            return
+        end
+
+        local module, err
+        local usedFallback = false
+
+        if ok then
+            module, err = compileAntiFlingSource(source)
+        else
+            err = tostring(source)
+        end
+
+        -- Se o arquivo ainda não foi hospedado (404/HTML) ou veio quebrado,
+        -- usa a cópia local para o botão continuar funcionando.
+        if not module then
+            local fallbackOk, fallbackModule = pcall(createFallbackAntiFlingModule)
+            if fallbackOk and type(fallbackModule) == "table" then
+                module = fallbackModule
+                usedFallback = true
+            else
+                err = fallbackModule
+            end
+        end
+
+        if not module then
+            antiFlingLoading = false
+            failAntiFling("erro ao carregar: " .. tostring(err))
+            return
+        end
+
+        antiFlingModule = module
+        antiFlingLoading = false
+
+        if usedFallback then
+            warn("[DEXY] ANTI-FLING remoto indisponível ("
+                .. tostring(err) .. "); usando cópia local. URL: " .. ANTI_FLING_MODULE_URL)
+        end
+
+        if antiFlingDesired then
+            local enableOk, enableErr = callAntiFling("Enable")
+            if enableOk then
+                if usedFallback then
+                    notify("ANTI-FLING ativado (cópia local)")
+                else
+                    notify("ANTI-FLING ativado (J)")
+                end
+            else
+                failAntiFling("erro ao ativar: " .. tostring(enableErr))
+            end
+        end
+    end)
+end
+
+local function setAntiFling(on)
+    on = on and true or false
+    antiFlingDesired = on
+    flags.antiFling = on
+    HubConfig.antiFling = on
+    saveHubConfig()
+
+    if not on then
+        callAntiFling("Disable")
+        return
+    end
+
+    if antiFlingModule then
+        local ok, err = callAntiFling("Enable")
+        if not ok then
+            failAntiFling("erro ao ativar: " .. tostring(err))
+        end
+        return
+    end
+
+    notify("Baixando módulo ANTI-FLING...")
+    requestAntiFlingModule()
+end
+
 createSwitchRow(exploitsPage, 48, "CLICK TP", "Ctrl + clique esquerdo teleporta até o ponto", HubConfig.clicktp, function(on)
     flags.clicktp = on
     HubConfig.clicktp = on
@@ -1411,11 +1820,22 @@ createSwitchRow(exploitsPage, 204, "ANTI-INVISÍVEL", "Deixa jogadores invisíve
     saveHubConfig()
 end)
 
+local antiFlingRow
+antiFlingRow, setAntiFlingSwitch = createSwitchRow(exploitsPage, 256, "ANTI-FLING",
+    "Baixa o módulo e impede arremessos (tecla J)", HubConfig.antiFling, function(on)
+        setAntiFling(on)
+    end)
+
+-- Se o módulo estava ligado na configuração salva, carrega em segundo plano.
+if HubConfig.antiFling then
+    setAntiFling(true)
+end
+
 new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 16),
-    Position = UDim2.fromOffset(0, 268),
+    Position = UDim2.fromOffset(0, 320),
     BackgroundTransparency = 1,
-    Text = "Apenas recursos que afetam você mesmo. Configurações salvas automaticamente.",
+    Text = "Atalhos: N = noclip, J = anti-fling. Configurações salvas automaticamente.",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,
@@ -11236,6 +11656,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if input.KeyCode == Enum.KeyCode.N then
         if setNoclipSwitch then
             setNoclipSwitch(not flags.noclip)
+        end
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.J then
+        if setAntiFlingSwitch then
+            setAntiFlingSwitch(not flags.antiFling)
         end
     end
 end)
