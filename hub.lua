@@ -4,12 +4,12 @@
     Abas:
       INÍCIO     — avatar grande, FPS, ping, jogadores, servidores, voz
       AMIGOS     — amigos no servidor (stalk / alvo / tp)
-      EXPLOITS   — click tp, anti-void, noclip, anti-invisível, tool extra (J)
+      EXPLOITS   — click tp, anti-void, noclip, anti-invisível, risos (J)
       MOVIMENTO  — walk, jump, fly, respawn, checkpoint
       PESSOAS    — lista por nome de exibição + ações
       EMOTES     — emotes padrão gratuitos
 
-    Atalhos: F1 mostra/oculta o hub, N noclip, J tool extra.
+    Atalhos: F1 mostra/oculta o hub, N noclip, J risos.
     Uso pessoal. Executor viola os Termos de Uso do Roblox.
 ]]
 
@@ -1387,7 +1387,7 @@ local function createSwitchRow(parent, y, title, desc, initial, onChange)
     return row, setEnabled
 end
 
--- ===================== MÓDULO EXTRA (J) =========================
+-- ===================== MÓDULO RISOS (J) =========================
 -- O hub baixa modules/extra.lua e espera um módulo com Enable/Disable.
 -- O módulo, por dentro, carrega o script original inteiro com
 -- loadstring(game:HttpGet(modules/antifling.lua))().
@@ -1425,7 +1425,7 @@ local function callExtraModule(method)
 
     local ok, result, err = pcall(fn)
     if not ok then
-        warn("[DEXY] TOOL EXTRA " .. tostring(method) .. ": " .. tostring(result))
+        warn("[DEXY] RISOS " .. tostring(method) .. ": " .. tostring(result))
         return false, result
     end
 
@@ -1446,7 +1446,7 @@ local function failExtra(reason)
         setExtraToolSwitch(false)
     end
 
-    notify("TOOL EXTRA: " .. tostring(reason))
+    notify("RISOS: " .. tostring(reason))
 end
 
 local function compileExtraSource(source)
@@ -1527,7 +1527,7 @@ local function requestExtraModule()
             end
 
             if enableOk then
-                notify("TOOL EXTRA ativado (J)")
+                notify("RISOS ativado (J)")
             else
                 failExtra("erro ao ativar: " .. tostring(enableErr))
             end
@@ -1561,7 +1561,7 @@ local function setExtraTool(on)
         return
     end
 
-    notify("Baixando módulo TOOL EXTRA...")
+    notify("Baixando módulo RISOS...")
     requestExtraModule()
 end
 
@@ -1591,8 +1591,8 @@ createSwitchRow(exploitsPage, 204, "ANTI-INVISÍVEL", "Deixa jogadores invisíve
 end)
 
 local extraToolRow
-extraToolRow, setExtraToolSwitch = createSwitchRow(exploitsPage, 256, "TOOL EXTRA",
-    "Ativa/desativa o script extra (tecla J)", HubConfig.extraTool, function(on)
+extraToolRow, setExtraToolSwitch = createSwitchRow(exploitsPage, 256, "RISOS",
+    "Ativa/desativa o script RISOS (tecla J)", HubConfig.extraTool, function(on)
         setExtraTool(on)
     end)
 
@@ -1605,7 +1605,7 @@ new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 16),
     Position = UDim2.fromOffset(0, 320),
     BackgroundTransparency = 1,
-    Text = "Atalhos: N = noclip, J = tool extra. Configurações salvas automaticamente.",
+    Text = "Atalhos: N = noclip, J = risos. Configurações salvas automaticamente.",
     TextColor3 = GRAY,
     Font = Enum.Font.Gotham,
     TextSize = 9,

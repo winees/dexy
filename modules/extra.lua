@@ -1,5 +1,5 @@
 --[[
-    DEXY — módulo EXTRA (tool)
+    DEXY — módulo RISOS (tool)
     ------------------------------------------------------------
     Módulo com Enable/Disable. O Enable baixa o SCRIPT INTEIRO
     original (modules/antifling.lua) e executa com loadstring:
@@ -267,7 +267,7 @@ function Module.IsEnabled()
     return enabled
 end
 
-Module.Name = "TOOL EXTRA"
+Module.Name = "RISOS"
 Module.Version = "1.1.0"
 
 return Module
