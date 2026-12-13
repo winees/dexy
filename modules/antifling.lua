@@ -10,9 +10,13 @@ local Character = Player.Character or Player.CharacterAdded:Wait()
 local Humanoid = Character:WaitForChild("Humanoid", 1)
 local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart", 1) or Character.PrimaryPart
 
---// check if not R6
-if not Character:FindFirstChild("Torso") then
-    warn("Must be R6")
+--// aceita R6 e R15
+local IsR6 = Character:FindFirstChild("Torso") ~= nil
+local IsR15 = Character:FindFirstChild("UpperTorso") ~= nil
+    or Character:FindFirstChild("LowerTorso") ~= nil
+
+if not IsR6 and not IsR15 then
+    warn("Rig nao suportado (precisa ser R6 ou R15)")
     return
 end
 

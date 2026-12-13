@@ -1,345 +1,257 @@
 --[[
     DEXY — módulo EXTRA (tool)
     ------------------------------------------------------------
-    Este módulo empacota o script do tool em Enable/Disable para o
-    hub poder ligar e desligar pelo botão/tecla J.
+    Módulo com Enable/Disable. O Enable baixa o SCRIPT INTEIRO
+    original (modules/antifling.lua) e executa com loadstring:
 
-    Contrato:
-      Enable()  -> cria o tool e ativa o loop
-      Disable() -> remove o tool, para as animações e restaura o humanoid
-      Toggle()  -> alterna e retorna o novo estado
-      IsEnabled() -> boolean
+        loadstring(game:HttpGet(SCRIPT_URL))()
 
-    O script original fica preservado em modules/antifling.lua.
+    A lógica do tool não é reescrita aqui; o módulo só liga,
+    desliga e limpa o que o script deixou no personagem.
+
+    Funciona em R6 e R15 (o próprio script original detecta o rig).
 ]]
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local player = Players.LocalPlayer
 
+local FALLBACK_BASE_URL = "https://raw.githubusercontent.com/winees/dexy/main/"
 local TOOL_NAME = "Jerk Off"
 local ANIMATION_MAIN = "rbxassetid://99198989"
 local ANIMATION_CLOSER_HANDS = "rbxassetid://168086975"
 
 local enabled = false
-local jerking = false
-local gotInitialCharacter = false
-local speed = 1
-local keepOnDeath = false
-
-local template = nil
-local currentTool = nil
-local currentCharacter = nil
-local currentHumanoid = nil
+local scriptSource = nil
+local originalHumanoid = nil
 local originalWalkSpeed = nil
 local originalJumpPower = nil
-local mainTrack = nil
-local closerHandsTrack = nil
 
-local playerConnections = {}
-local characterConnections = {}
-local toolConnections = {}
-local renderConnection = nil
-
-local function disconnectList(list)
-    for _, connection in ipairs(list) do
-        pcall(function()
-            connection:Disconnect()
-        end)
+local function scriptEnv()
+    if type(getgenv) == "function" then
+        local env = getgenv()
+        if type(env) == "table" then
+            return env
+        end
     end
+    return _G
 end
 
-local function clearList(list)
-    disconnectList(list)
-    for index = #list, 1, -1 do
-        list[index] = nil
+local function getBaseUrl()
+    local ok, base = pcall(function()
+        return scriptEnv().DEXY_BASE_URL
+    end)
+
+    if ok and type(base) == "string" and base ~= "" then
+        if not base:match("/$") then
+            base = base .. "/"
+        end
+        return base
     end
+
+    return FALLBACK_BASE_URL
 end
 
-local function getHumanoid(character)
+local SCRIPT_URL = getBaseUrl() .. "modules/antifling.lua"
+
+local function getHumanoid()
+    local character = player.Character
     if not character then
         return nil
     end
     return character:FindFirstChildOfClass("Humanoid")
-        or character:FindFirstChild("Humanoid")
 end
 
-local function getAnimator(humanoid)
-    if not humanoid then
-        return nil
+local function eachTool(callback)
+    local function scan(container)
+        if not container then
+            return
+        end
+
+        local ok, children = pcall(function()
+            return container:GetChildren()
+        end)
+
+        if not ok or type(children) ~= "table" then
+            return
+        end
+
+        for _, item in ipairs(children) do
+            if item:IsA("Tool") and item.Name == TOOL_NAME then
+                callback(item)
+            end
+        end
     end
 
-    local animator = humanoid:FindFirstChildOfClass("Animator")
-    if animator then
-        return animator
-    end
-
-    animator = Instance.new("Animator")
-    animator.Parent = humanoid
-    return animator
+    scan(player:FindFirstChild("Backpack"))
+    scan(player.Character)
+    scan(ReplicatedStorage)
 end
 
-local function stopTrack(track)
-    if not track then
-        return
-    end
-    pcall(function()
-        track:Stop(0.2)
+local function removeTools()
+    eachTool(function(tool)
+        pcall(function()
+            tool:Destroy()
+        end)
     end)
 end
 
 local function stopAnimations()
-    stopTrack(mainTrack)
-    stopTrack(closerHandsTrack)
-    mainTrack = nil
-    closerHandsTrack = nil
+    local humanoid = getHumanoid() or originalHumanoid
+    if not humanoid then
+        return
+    end
+
+    local ok, tracks = pcall(function()
+        return humanoid:GetPlayingAnimationTracks()
+    end)
+
+    if not ok or type(tracks) ~= "table" then
+        return
+    end
+
+    for _, track in ipairs(tracks) do
+        local animation = track.Animation
+        local id = animation and animation.AnimationId or ""
+
+        if id == ANIMATION_MAIN or id == ANIMATION_CLOSER_HANDS then
+            pcall(function()
+                track:Stop(0.2)
+            end)
+        end
+    end
 end
 
 local function restoreHumanoid()
-    if not currentHumanoid then
+    local humanoid = getHumanoid() or originalHumanoid
+    if not humanoid then
         return
     end
+
     pcall(function()
-        currentHumanoid.WalkSpeed = originalWalkSpeed or 16
-        currentHumanoid.JumpPower = originalJumpPower or 50
+        humanoid.WalkSpeed = originalWalkSpeed or 16
+        humanoid.JumpPower = originalJumpPower or 50
     end)
 end
 
-local function playAnimation(animationId, looped)
-    if not currentHumanoid then
-        return nil
+local function getScriptSource()
+    if scriptSource then
+        return scriptSource
     end
 
-    local animator = getAnimator(currentHumanoid)
-    if not animator then
-        return nil
-    end
-
-    local animation = Instance.new("Animation")
-    animation.AnimationId = animationId
-
-    local ok, track = pcall(function()
-        return animator:LoadAnimation(animation)
+    local ok, source = pcall(function()
+        return game:HttpGet(SCRIPT_URL)
     end)
 
-    if not ok or not track then
-        animation:Destroy()
-        return nil
+    if not ok or type(source) ~= "string" or source == "" then
+        return nil, "falha ao baixar o script original"
     end
 
-    track.Looped = looped and true or false
-    pcall(function()
-        track:Play()
-        if track.AdjustSpeed then
-            track:AdjustSpeed(speed)
-        end
+    local head = source:sub(1, 64):lower()
+    if head:find("404", 1, true)
+        or head:find("<!doctype", 1, true)
+        or head:find("<html", 1, true) then
+        return nil, "script original não encontrado no servidor"
+    end
+
+    scriptSource = source
+    return scriptSource
+end
+
+local function runWholeScript()
+    local source, err = getScriptSource()
+    if not source then
+        return false, err
+    end
+
+    if type(loadstring) ~= "function" then
+        return false, "loadstring indisponível"
+    end
+
+    local chunk, compileErr = loadstring(source)
+    if not chunk then
+        return false, "erro de sintaxe: " .. tostring(compileErr)
+    end
+
+    local env = scriptEnv()
+
+    -- O script original usa essas flags para não rodar duas vezes e
+    -- para não recriar o tool sozinho depois de um respawn.
+    env.JerkOffExecuted = false
+    env.KEEP_ON_DEATH = false
+
+    if env.JERK_OFF_SPEED == nil then
+        env.JERK_OFF_SPEED = 1
+    end
+
+    local ok, runErr = pcall(chunk)
+    if not ok then
+        return false, "erro ao executar: " .. tostring(runErr)
+    end
+
+    return true
+end
+
+local function hasTool()
+    local found = false
+    eachTool(function()
+        found = true
     end)
-
-    return track
-end
-
-local function startAnimations()
-    if jerking then
-        return
-    end
-    jerking = true
-
-    if currentHumanoid then
-        originalWalkSpeed = currentHumanoid.WalkSpeed
-        originalJumpPower = currentHumanoid.JumpPower
-        pcall(function()
-            currentHumanoid.WalkSpeed = 0
-            currentHumanoid.JumpPower = 0
-        end)
-    end
-
-    if mainTrack then
-        stopTrack(mainTrack)
-        mainTrack = nil
-    end
-    if closerHandsTrack then
-        stopTrack(closerHandsTrack)
-        closerHandsTrack = nil
-    end
-
-    mainTrack = playAnimation(ANIMATION_MAIN, true)
-    closerHandsTrack = playAnimation(ANIMATION_CLOSER_HANDS, false)
-end
-
-local function stopAnimationsAndRestore()
-    jerking = false
-    stopAnimations()
-    restoreHumanoid()
-end
-
-local function removeTool()
-    clearList(toolConnections)
-
-    if currentTool then
-        pcall(function()
-            currentTool:Destroy()
-        end)
-        currentTool = nil
-    end
-end
-
-local function giveTool()
-    if not enabled or not currentCharacter then
-        return
-    end
-
-    -- O script original exige R6.
-    if not currentCharacter:FindFirstChild("Torso") then
-        warn("[DEXY] TOOL EXTRA: o personagem precisa ser R6")
-        return
-    end
-
-    if not template then
-        return
-    end
-
-    removeTool()
-
-    local tool = template:Clone()
-    tool.Parent = player:FindFirstChild("Backpack") or player
-    currentTool = tool
-
-    table.insert(toolConnections, tool.Equipped:Connect(function()
-        if enabled then
-            startAnimations()
-        end
-    end))
-
-    table.insert(toolConnections, tool.Unequipped:Connect(function()
-        if enabled then
-            stopAnimationsAndRestore()
-        end
-    end))
-end
-
-local function handleDied()
-    jerking = false
-    stopAnimations()
-    restoreHumanoid()
-
-    if not keepOnDeath then
-        removeTool()
-    end
-end
-
-local function handleCharacter(character)
-    if not enabled or not character then
-        return
-    end
-
-    clearList(characterConnections)
-    currentCharacter = character
-    currentHumanoid = getHumanoid(character)
-
-    if not currentHumanoid then
-        return
-    end
-
-    originalWalkSpeed = currentHumanoid.WalkSpeed
-    originalJumpPower = currentHumanoid.JumpPower
-
-    table.insert(characterConnections, currentHumanoid.Died:Connect(handleDied))
-
-    if not gotInitialCharacter or keepOnDeath then
-        gotInitialCharacter = true
-        giveTool()
-    end
-end
-
-local function update()
-    if not enabled then
-        return
-    end
-
-    if jerking and currentHumanoid then
-        if currentHumanoid.WalkSpeed ~= 0 then
-            pcall(function()
-                currentHumanoid.WalkSpeed = 0
-            end)
-        end
-        if currentHumanoid.JumpPower ~= 0 then
-            pcall(function()
-                currentHumanoid.JumpPower = 0
-            end)
-        end
-    end
+    return found
 end
 
 local Module = {}
 
 function Module.Enable()
     if enabled then
-        return
+        return true
+    end
+
+    local humanoid = getHumanoid()
+    if humanoid then
+        originalHumanoid = humanoid
+        originalWalkSpeed = humanoid.WalkSpeed
+        originalJumpPower = humanoid.JumpPower
+    end
+
+    local ok, err = runWholeScript()
+    if not ok then
+        return false, err
     end
 
     enabled = true
-    gotInitialCharacter = false
-    jerking = false
-    speed = tonumber(getgenv().JERK_OFF_SPEED) or 1
-    keepOnDeath = getgenv().KEEP_ON_DEATH and true or false
 
-    template = Instance.new("Tool")
-    template.Name = TOOL_NAME
-    template.RequiresHandle = false
-
-    getgenv().JerkOffExecuted = true
-
-    table.insert(playerConnections, player.CharacterAdded:Connect(function(character)
-        if enabled then
-            handleCharacter(character)
-        end
-    end))
-
-    renderConnection = RunService.RenderStepped:Connect(update)
-
-    local character = player.Character
-    if character then
-        handleCharacter(character)
+    -- Se o script original retornou antes de criar o tool (rig
+    -- incompatível ou personagem ausente), avisa o hub.
+    if not hasTool() then
+        enabled = false
+        return false, "o script não criou o tool (rig não suportado?)"
     end
+
+    return true
 end
 
 function Module.Disable()
     if not enabled then
-        return
+        return true
     end
 
     enabled = false
-    jerking = false
 
+    local humanoid = getHumanoid()
+    if humanoid then
+        pcall(function()
+            humanoid:UnequipTools()
+        end)
+    end
+
+    removeTools()
     stopAnimations()
     restoreHumanoid()
-    removeTool()
 
-    clearList(toolConnections)
-    clearList(characterConnections)
-    clearList(playerConnections)
-
-    if renderConnection then
-        pcall(function()
-            renderConnection:Disconnect()
-        end)
-        renderConnection = nil
-    end
-
-    if template then
-        pcall(function()
-            template:Destroy()
-        end)
-        template = nil
-    end
-
-    currentCharacter = nil
-    currentHumanoid = nil
-    originalWalkSpeed = nil
-    originalJumpPower = nil
-    gotInitialCharacter = false
-    getgenv().JerkOffExecuted = false
+    scriptEnv().JerkOffExecuted = false
+    return true
 end
 
 function Module.Toggle()
@@ -356,6 +268,6 @@ function Module.IsEnabled()
 end
 
 Module.Name = "TOOL EXTRA"
-Module.Version = "1.0.0"
+Module.Version = "1.1.0"
 
 return Module

@@ -1388,9 +1388,9 @@ local function createSwitchRow(parent, y, title, desc, initial, onChange)
 end
 
 -- ===================== MÓDULO EXTRA (J) =========================
--- O código do tool fica em modules/extra.lua e só é baixado na
--- primeira ativação. O loader define DEXY_BASE_URL para manter o
--- módulo ao lado do hub, mesmo se o link do hub mudar.
+-- O hub baixa modules/extra.lua e espera um módulo com Enable/Disable.
+-- O módulo, por dentro, carrega o script original inteiro com
+-- loadstring(game:HttpGet(modules/antifling.lua))().
 
 local HUB_BASE_URL = "https://raw.githubusercontent.com/winees/dexy/main/"
 do
@@ -1423,10 +1423,14 @@ local function callExtraModule(method)
         return false, "método " .. tostring(method) .. " ausente"
     end
 
-    local ok, err = pcall(fn)
+    local ok, result, err = pcall(fn)
     if not ok then
-        warn("[DEXY] TOOL EXTRA " .. tostring(method) .. ": " .. tostring(err))
-        return false, err
+        warn("[DEXY] TOOL EXTRA " .. tostring(method) .. ": " .. tostring(result))
+        return false, result
+    end
+
+    if result == false then
+        return false, err or "falha"
     end
 
     return true
@@ -1516,6 +1520,12 @@ local function requestExtraModule()
 
         if extraDesired then
             local enableOk, enableErr = callExtraModule("Enable")
+
+            if not extraDesired then
+                callExtraModule("Disable")
+                return
+            end
+
             if enableOk then
                 notify("TOOL EXTRA ativado (J)")
             else
@@ -1539,6 +1549,12 @@ local function setExtraTool(on)
 
     if extraModule then
         local ok, err = callExtraModule("Enable")
+
+        if not extraDesired then
+            callExtraModule("Disable")
+            return
+        end
+
         if not ok then
             failExtra("erro ao ativar: " .. tostring(err))
         end
