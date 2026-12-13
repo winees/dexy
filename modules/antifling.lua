@@ -1,7 +1,7 @@
 --// Fully made by @sakupenny, comments are made by me too.
 --// Adaptado para DEXY: sem Tool (nao aparece na mochila), R6 e R15.
---// R15 usa "Bug Net - R15 Swing" (698251653) no trecho 0.58-0.72,
---// que e o equivalente R15 usado por esse tipo de script.
+--// O avatar continua andando/pulando normalmente.
+--// R15 usa "Bug Net - R15 Swing" (698251653) no trecho 0.58-0.72.
 
 local function configuredAnimation(keys, fallback)
     for _, key in ipairs(keys) do
@@ -13,10 +13,20 @@ local function configuredAnimation(keys, fallback)
     return fallback
 end
 
-local JerkOffSpeed = tonumber(getgenv().JERK_OFF_SPEED) or 1
+-- Velocidade das animacoes. RISOS_SPEED tem prioridade.
+-- JERK_OFF_SPEED de versoes antigas era fixado em 1 pelo modulo do hub,
+-- entao so e aceito se o usuario tiver colocado um valor maior que 1.
+local JerkOffSpeed = tonumber(getgenv().RISOS_SPEED)
+if not JerkOffSpeed then
+    local legacySpeed = tonumber(getgenv().JERK_OFF_SPEED)
+    if legacySpeed and legacySpeed > 1 then
+        JerkOffSpeed = legacySpeed
+    end
+end
+JerkOffSpeed = JerkOffSpeed or 1.5
 
--- R15: mesmo trecho/velocidade usados na versao R15 conhecida
-local R15_SPEED = tonumber(getgenv().RISOS_SPEED_R15) or 0.4
+-- R15: mesmo trecho usado na versao R15 conhecida, com speed maior
+local R15_SPEED = tonumber(getgenv().RISOS_SPEED_R15) or 0.7
 local R15_START = tonumber(getgenv().RISOS_R15_START) or 0.58
 local R15_END = tonumber(getgenv().RISOS_R15_END) or 0.72
 
@@ -41,8 +51,6 @@ local r15Track = nil
 local usingR15 = false
 local renderConnection = nil
 local characterConnection = nil
-local originalWalkSpeed = 16
-local originalJumpPower = 50
 
 local function setActive(value)
     getgenv().RISOS_ACTIVE = value and true or false
@@ -108,6 +116,9 @@ local function playAnimation(animationId, looped, speed)
 
     track.Looped = looped and true or false
     pcall(function()
+        track.Priority = Enum.AnimationPriority.Action
+    end)
+    pcall(function()
         track:Play()
         track:AdjustSpeed(speed or JerkOffSpeed)
     end)
@@ -120,28 +131,6 @@ local function isR15Rig()
         return Humanoid.RigType == Enum.HumanoidRigType.R15
     end
     return Character ~= nil and Character:FindFirstChild("UpperTorso") ~= nil
-end
-
-local function restoreMovement()
-    if not Humanoid then
-        return
-    end
-
-    pcall(function()
-        Humanoid.WalkSpeed = originalWalkSpeed
-        Humanoid.JumpPower = originalJumpPower
-    end)
-end
-
-local function lockMovement()
-    if not Humanoid then
-        return
-    end
-
-    pcall(function()
-        Humanoid.WalkSpeed = 0
-        Humanoid.JumpPower = 0
-    end)
 end
 
 local function startAnimations()
@@ -177,10 +166,6 @@ local function bindCharacter(character)
         return false
     end
 
-    originalWalkSpeed = Humanoid.WalkSpeed
-    originalJumpPower = Humanoid.JumpPower
-
-    lockMovement()
     startAnimations()
     return true
 end
@@ -201,18 +186,6 @@ local function update()
                 r15Track.TimePosition = R15_START
             end)
         end
-    end
-
-    if Humanoid.WalkSpeed ~= 0 then
-        pcall(function()
-            Humanoid.WalkSpeed = 0
-        end)
-    end
-
-    if Humanoid.JumpPower ~= 0 then
-        pcall(function()
-            Humanoid.JumpPower = 0
-        end)
     end
 end
 
@@ -245,7 +218,6 @@ end
 local function stop()
     JerkingOff = false
     clearAnimations()
-    restoreMovement()
     setActive(false)
     return true
 end

@@ -26,8 +26,6 @@ local enabled = false
 local scriptSource = nil
 local scriptApi = nil
 local originalHumanoid = nil
-local originalWalkSpeed = nil
-local originalJumpPower = nil
 
 local function scriptEnv()
     if type(getgenv) == "function" then
@@ -126,18 +124,6 @@ local function stopAnimations()
     end
 end
 
-local function restoreHumanoid()
-    local humanoid = getHumanoid() or originalHumanoid
-    if not humanoid then
-        return
-    end
-
-    pcall(function()
-        humanoid.WalkSpeed = originalWalkSpeed or 16
-        humanoid.JumpPower = originalJumpPower or 50
-    end)
-end
-
 local function getScriptSource()
     if scriptSource then
         return scriptSource
@@ -189,10 +175,6 @@ local function loadScript()
         pcall(env.RISOS_STOP)
     end
 
-    if env.JERK_OFF_SPEED == nil then
-        env.JERK_OFF_SPEED = 1
-    end
-
     local ok, result = pcall(chunk)
     if not ok then
         return nil, "erro ao executar: " .. tostring(result)
@@ -225,8 +207,6 @@ function Module.Enable()
     local humanoid = getHumanoid()
     if humanoid then
         originalHumanoid = humanoid
-        originalWalkSpeed = humanoid.WalkSpeed
-        originalJumpPower = humanoid.JumpPower
     end
 
     -- Limpa o Tool de versões antigas antes de iniciar sem Tool.
@@ -268,7 +248,6 @@ function Module.Disable()
 
     removeTools()
     stopAnimations()
-    restoreHumanoid()
 
     scriptEnv().JerkOffExecuted = false
     return true
