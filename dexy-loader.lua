@@ -4,7 +4,7 @@
 -- 3. Mantenha a pasta modules/ ao lado do hub (ex.: modules/antifling.lua)
 -- 4. No executor, rode este arquivo (ou só a linha do loadstring)
 
-local URL = "https://raw.githubusercontent.com/winees/dexy/main/hub.lua"
+local URL = "https://raw.githubusercontent.com/winees/dexy/main/hub.lua?v=" .. tostring(os.time())
 
 local ok, source = pcall(function()
     return game:HttpGet(URL)

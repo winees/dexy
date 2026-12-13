@@ -1,15 +1,15 @@
 --[[
-    DEXY — módulo RISOS (tool)
+    DEXY — módulo RISOS
     ------------------------------------------------------------
     Módulo com Enable/Disable. O Enable baixa o SCRIPT INTEIRO
-    original (modules/antifling.lua) e executa com loadstring:
+    (modules/antifling.lua) e executa com loadstring:
 
         loadstring(game:HttpGet(SCRIPT_URL))()
 
-    A lógica do tool não é reescrita aqui; o módulo só liga,
-    desliga e limpa o que o script deixou no personagem.
+    O script liga a animação direto, sem criar Tool, então nada
+    aparece na mochila/hotbar do Roblox. O hub só chama Start/Stop.
 
-    Funciona em R6 e R15 (o próprio script original detecta o rig).
+    Funciona em R6 e R15 (não depende de Torso/UpperTorso).
 ]]
 
 local Players = game:GetService("Players")
@@ -24,6 +24,7 @@ local ANIMATION_CLOSER_HANDS = "rbxassetid://168086975"
 
 local enabled = false
 local scriptSource = nil
+local scriptApi = nil
 local originalHumanoid = nil
 local originalWalkSpeed = nil
 local originalJumpPower = nil
@@ -53,7 +54,7 @@ local function getBaseUrl()
     return FALLBACK_BASE_URL
 end
 
-local SCRIPT_URL = getBaseUrl() .. "modules/antifling.lua"
+local SCRIPT_URL = getBaseUrl() .. "modules/antifling.lua?v=" .. tostring(os.time())
 
 local function getHumanoid()
     local character = player.Character
@@ -63,6 +64,8 @@ local function getHumanoid()
     return character:FindFirstChildOfClass("Humanoid")
 end
 
+-- Remove Tools antigos de versões anteriores do script (agora o RISOS
+-- não usa Tool, mas isso limpa o ícone que já tenha ficado na mochila).
 local function eachTool(callback)
     local function scan(container)
         if not container then
@@ -145,60 +148,71 @@ local function getScriptSource()
     end)
 
     if not ok or type(source) ~= "string" or source == "" then
-        return nil, "falha ao baixar o script original"
+        return nil, "falha ao baixar o script"
     end
 
     local head = source:sub(1, 64):lower()
     if head:find("404", 1, true)
         or head:find("<!doctype", 1, true)
         or head:find("<html", 1, true) then
-        return nil, "script original não encontrado no servidor"
+        return nil, "script não encontrado no servidor"
     end
 
     scriptSource = source
     return scriptSource
 end
 
-local function runWholeScript()
+local function loadScript()
+    if scriptApi then
+        return scriptApi
+    end
+
     local source, err = getScriptSource()
     if not source then
-        return false, err
+        return nil, err
     end
 
     if type(loadstring) ~= "function" then
-        return false, "loadstring indisponível"
+        return nil, "loadstring indisponível"
     end
 
     local chunk, compileErr = loadstring(source)
     if not chunk then
-        return false, "erro de sintaxe: " .. tostring(compileErr)
+        return nil, "erro de sintaxe: " .. tostring(compileErr)
     end
 
     local env = scriptEnv()
 
-    -- O script original usa essas flags para não rodar duas vezes e
-    -- para não recriar o tool sozinho depois de um respawn.
-    env.JerkOffExecuted = false
-    env.KEEP_ON_DEATH = false
+    -- Se o hub foi reexecutado, encerra a instância antiga antes de
+    -- criar outra para não duplicar animação/conexões.
+    if type(env.RISOS_STOP) == "function" then
+        pcall(env.RISOS_STOP)
+    end
 
     if env.JERK_OFF_SPEED == nil then
         env.JERK_OFF_SPEED = 1
     end
 
-    local ok, runErr = pcall(chunk)
+    local ok, result = pcall(chunk)
     if not ok then
-        return false, "erro ao executar: " .. tostring(runErr)
+        return nil, "erro ao executar: " .. tostring(result)
     end
 
-    return true
-end
+    if type(result) == "table" and type(result.Start) == "function" then
+        scriptApi = result
+    elseif type(env.RISOS_START) == "function" then
+        scriptApi = {
+            Start = env.RISOS_START,
+            Stop = env.RISOS_STOP,
+            IsActive = function()
+                return env.RISOS_ACTIVE == true
+            end,
+        }
+    else
+        return nil, "script não expôs Start/Stop"
+    end
 
-local function hasTool()
-    local found = false
-    eachTool(function()
-        found = true
-    end)
-    return found
+    return scriptApi
 end
 
 local Module = {}
@@ -215,35 +229,41 @@ function Module.Enable()
         originalJumpPower = humanoid.JumpPower
     end
 
-    local ok, err = runWholeScript()
-    if not ok then
+    -- Limpa o Tool de versões antigas antes de iniciar sem Tool.
+    removeTools()
+
+    local api, err = loadScript()
+    if not api then
         return false, err
     end
 
-    enabled = true
-
-    -- Se o script original retornou antes de criar o tool (rig
-    -- incompatível ou personagem ausente), avisa o hub.
-    if not hasTool() then
-        enabled = false
-        return false, "o script não criou o tool (rig não suportado?)"
+    local ok, startResult, startErr = pcall(api.Start)
+    if not ok then
+        return false, "erro ao iniciar: " .. tostring(startResult)
     end
 
+    if startResult == false then
+        return false, startErr or "não foi possível iniciar"
+    end
+
+    if type(api.IsActive) == "function" and not api.IsActive() then
+        return false, "não foi possível iniciar"
+    end
+
+    enabled = true
     return true
 end
 
 function Module.Disable()
-    if not enabled then
-        return true
-    end
-
     enabled = false
 
-    local humanoid = getHumanoid()
-    if humanoid then
-        pcall(function()
-            humanoid:UnequipTools()
-        end)
+    if scriptApi and type(scriptApi.Stop) == "function" then
+        pcall(scriptApi.Stop)
+    else
+        local stopFn = scriptEnv().RISOS_STOP
+        if type(stopFn) == "function" then
+            pcall(stopFn)
+        end
     end
 
     removeTools()
@@ -268,6 +288,6 @@ function Module.IsEnabled()
 end
 
 Module.Name = "RISOS"
-Module.Version = "1.1.0"
+Module.Version = "1.2.0"
 
 return Module

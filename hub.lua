@@ -1405,7 +1405,7 @@ do
     end
 end
 
-local EXTRA_MODULE_URL = HUB_BASE_URL .. "modules/extra.lua"
+local EXTRA_MODULE_URL = HUB_BASE_URL .. "modules/extra.lua?v=" .. tostring(os.time())
 
 local extraModule = nil
 local extraLoading = false
@@ -1592,7 +1592,7 @@ end)
 
 local extraToolRow
 extraToolRow, setExtraToolSwitch = createSwitchRow(exploitsPage, 256, "RISOS",
-    "Ativa/desativa o script RISOS (tecla J)", HubConfig.extraTool, function(on)
+    "Ativa/desativa o RISOS sem Tool na mochila (tecla J)", HubConfig.extraTool, function(on)
         setExtraTool(on)
     end)
 
