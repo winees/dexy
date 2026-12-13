@@ -23,10 +23,10 @@ if not JerkOffSpeed then
         JerkOffSpeed = legacySpeed
     end
 end
-JerkOffSpeed = JerkOffSpeed or 1.5
+JerkOffSpeed = JerkOffSpeed or 2
 
 -- R15: mesmo trecho usado na versao R15 conhecida, com speed maior
-local R15_SPEED = tonumber(getgenv().RISOS_SPEED_R15) or 0.7
+local R15_SPEED = tonumber(getgenv().RISOS_SPEED_R15) or 1
 local R15_START = tonumber(getgenv().RISOS_R15_START) or 0.58
 local R15_END = tonumber(getgenv().RISOS_R15_END) or 0.72
 
