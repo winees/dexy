@@ -42,7 +42,7 @@ end
 local hubAlive = true
 local hubConnections = {}
 
-local function track(conn)
+local function keepConn(conn)
     if conn then
         table.insert(hubConnections, conn)
     end
@@ -493,7 +493,7 @@ applyHubConfig()
 
 -- ========================= CLICK TP ============================
 
-track(UserInputService.InputBegan:Connect(function(input, processed)
+keepConn(UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if flags.clicktp
         and input.UserInputType == Enum.UserInputType.MouseButton1
@@ -708,7 +708,7 @@ local function makeDraggable(handle, target)
             end)
         end
     end)
-    track(UserInputService.InputChanged:Connect(function(input)
+    keepConn(UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
@@ -1092,7 +1092,7 @@ task.spawn(function()
     end
 end)
 
-track(player.CharacterAdded:Connect(function()
+keepConn(player.CharacterAdded:Connect(function()
     task.wait(1)
     refreshAvatarViewport()
 end))
@@ -1752,14 +1752,14 @@ local function createSlider(parent, y, labelText, minValue, maxValue, initialVal
         end
     end)
 
-    track(UserInputService.InputChanged:Connect(function(input)
+    keepConn(UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch) then
             setFromX(input.Position.X)
         end
     end))
 
-    track(UserInputService.InputEnded:Connect(function(input)
+    keepConn(UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
@@ -11024,7 +11024,7 @@ end
 
 local frameCount = 0
 local frameTime = 0
-track(RunService.RenderStepped:Connect(function(dt)
+keepConn(RunService.RenderStepped:Connect(function(dt)
     frameCount += 1
     frameTime += dt
     if frameTime >= 0.5 then
@@ -11061,7 +11061,7 @@ end)
 
 -- ======================= EVENTOS DO JOGO =======================
 
-track(player.CharacterAdded:Connect(function(character)
+keepConn(player.CharacterAdded:Connect(function(character)
     task.spawn(function()
         if not hubAlive then return end
         character:WaitForChild("Humanoid", 10)
@@ -11478,7 +11478,7 @@ hubToggleButton.MouseButton1Click:Connect(function()
     root.Visible = not root.Visible
 end)
 
-track(UserInputService.InputBegan:Connect(function(input, processed)
+keepConn(UserInputService.InputBegan:Connect(function(input, processed)
     if input.KeyCode == Enum.KeyCode.F1 then
         root.Visible = not root.Visible
         return
@@ -11499,7 +11499,7 @@ end))
 
 -- Se o menu nativo do Roblox abrir (ESC), minimiza o hub junto.
 pcall(function()
-    track(game:GetService("GuiService").MenuOpened:Connect(function()
+    keepConn(game:GetService("GuiService").MenuOpened:Connect(function()
         root.Visible = false
     end))
 end)
