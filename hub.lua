@@ -22,6 +22,33 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local playerMouse = player:GetMouse()
 
+-- ===================== CONTROLE DE INSTÂNCIA =====================
+-- Se o hub for executado de novo sem reiniciar o jogo, a instância
+-- anterior continuaria viva: teclas globais (N, J, F1), conexões de
+-- noclip, fly, anti-void e loops em background. Isso fazia o atalho N
+-- alternar o noclip duas vezes e acumulava conexões a cada execução.
+local HUB_ENV = (type(getgenv) == "function" and getgenv()) or _G
+
+local hadPreviousInstance = type(HUB_ENV.DEXY_UNLOAD) == "function"
+if hadPreviousInstance then
+    pcall(HUB_ENV.DEXY_UNLOAD)
+end
+HUB_ENV.DEXY_UNLOAD = nil
+
+if hadPreviousInstance then
+    print("[DEXY] instancia anterior desligada")
+end
+
+local hubAlive = true
+local hubConnections = {}
+
+local function track(conn)
+    if conn then
+        table.insert(hubConnections, conn)
+    end
+    return conn
+end
+
 -- ============================ PALETA ============================
 
 local BLACK = Color3.fromRGB(8, 8, 10)
@@ -324,6 +351,7 @@ end
 -- ========================== NOCLIP =============================
 
 local noclipConn
+local noclipOriginals = setmetatable({}, { __mode = "k" })
 
 local function setNoclip(on)
     if on then
@@ -331,23 +359,39 @@ local function setNoclip(on)
         noclipConn = RunService.Stepped:Connect(function()
             local char = getCharacter()
             if not char then return end
+            -- GetDescendants pega também peças dentro de acessórios e
+            -- rigs customizados (antes só funcionava com peças filhas
+            -- diretas do personagem).
             for _, part in ipairs(char:GetDescendants()) do
-                if part:IsA("BasePart") and part.Parent == char and part.Name ~= "HumanoidRootPart" then
-                    part.CanCollide = false
+                if part:IsA("BasePart") then
+                    if noclipOriginals[part] == nil then
+                        noclipOriginals[part] = part.CanCollide
+                    end
+                    if part.CanCollide then
+                        part.CanCollide = false
+                    end
                 end
             end
         end)
-    else
-        if noclipConn then noclipConn:Disconnect() noclipConn = nil end
-        local char = getCharacter()
-        if char then
-            for _, part in ipairs(char:GetDescendants()) do
-                if part:IsA("BasePart") and part.Parent == char and part.Name ~= "HumanoidRootPart" then
-                    part.CanCollide = true
-                end
-            end
+        return
+    end
+
+    if noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+    end
+
+    -- Restaura o valor original de cada peça em vez de ligar tudo em
+    -- CanCollide = true (o que quebrava braços/acessórios que já eram
+    -- sem colisão).
+    for part, original in pairs(noclipOriginals) do
+        if part and part.Parent then
+            pcall(function()
+                part.CanCollide = original
+            end)
         end
     end
+    noclipOriginals = setmetatable({}, { __mode = "k" })
 end
 
 -- ========================= ANTI-VOID ===========================
@@ -449,7 +493,7 @@ applyHubConfig()
 
 -- ========================= CLICK TP ============================
 
-UserInputService.InputBegan:Connect(function(input, processed)
+track(UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if flags.clicktp
         and input.UserInputType == Enum.UserInputType.MouseButton1
@@ -459,7 +503,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
             root.CFrame = playerMouse.Hit + Vector3.new(0, 3, 0)
         end
     end
-end)
+end))
 
 -- ========================= AÇÕES ===============================
 
@@ -664,7 +708,7 @@ local function makeDraggable(handle, target)
             end)
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    track(UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
@@ -673,7 +717,7 @@ local function makeDraggable(handle, target)
                 startPos.Y.Scale, startPos.Y.Offset + delta.Y
             )
         end
-    end)
+    end))
 end
 
 local function outlinedButton(parent, text, position, size, textSize)
@@ -1038,7 +1082,7 @@ local function refreshAvatarViewport(attempt)
 end
 
 task.spawn(function()
-    while avatarViewport.Parent do
+    while avatarViewport.Parent and hubAlive do
         avatarSpinAngle = (avatarSpinAngle + math.rad(0.45)) % (math.pi * 2)
         avatarCamera.CFrame = CFrame.lookAt(
             Vector3.new(math.sin(avatarSpinAngle) * avatarDistance, 0, math.cos(avatarSpinAngle) * avatarDistance),
@@ -1048,10 +1092,10 @@ task.spawn(function()
     end
 end)
 
-player.CharacterAdded:Connect(function()
+track(player.CharacterAdded:Connect(function()
     task.wait(1)
     refreshAvatarViewport()
-end)
+end))
 
 refreshAvatarViewport()
 
@@ -1708,19 +1752,19 @@ local function createSlider(parent, y, labelText, minValue, maxValue, initialVal
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
+    track(UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch) then
             setFromX(input.Position.X)
         end
-    end)
+    end))
 
-    UserInputService.InputEnded:Connect(function(input)
+    track(UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
         end
-    end)
+    end))
 
     render()
 end
@@ -5552,7 +5596,14 @@ player.CharacterAdded:Connect(gatherAuthenticEmotes)
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
-RunService.Heartbeat:Connect(function()
+-- Roda a 10 Hz em vez de 60 Hz: era um pcall + acesso ao CoreGui em
+-- todo frame só para saber se a roda nativa de emotes está visível.
+local wheelProbeAccum = 0
+RunService.Heartbeat:Connect(function(dt)
+    wheelProbeAccum += (dt or 0.0167)
+    if wheelProbeAccum < 0.1 then return end
+    wheelProbeAccum = 0
+
     local success, menu = pcall(function() return CoreGui.RobloxGui.EmotesMenu.Children end)
     if not (success and menu) then return end
     
@@ -10451,7 +10502,15 @@ player.CharacterAdded:Connect(function(char)
 end)
 
 
-RunService.Heartbeat:Connect(function()
+-- Antes isto rodava em TODO frame (updateGUIColors + enforceImages,
+-- centenas de propriedades de GUI). 4x por segundo é suficiente e
+-- reduz bastante o custo do menu de emotes.
+local guiRefreshAccum = 0
+RunService.Heartbeat:Connect(function(dt)
+    guiRefreshAccum += (dt or 0.0167)
+    if guiRefreshAccum < 0.25 then return end
+    guiRefreshAccum = 0
+
     if not State.isGUICreated then
         checkAndRecreateGUI()
     else
@@ -10926,7 +10985,7 @@ local function startVoiceWatch()
     task.spawn(function()
         local announcedFor = 0
         local warnedUnreachable = false
-        while true do
+        while hubAlive do
             local suspended, reachable, banUntil = detectVoicePenalty()
             if suspended then
                 local target = banUntil
@@ -10965,7 +11024,7 @@ end
 
 local frameCount = 0
 local frameTime = 0
-RunService.RenderStepped:Connect(function(dt)
+track(RunService.RenderStepped:Connect(function(dt)
     frameCount += 1
     frameTime += dt
     if frameTime >= 0.5 then
@@ -10973,11 +11032,11 @@ RunService.RenderStepped:Connect(function(dt)
         frameCount = 0
         frameTime = 0
     end
-end)
+end))
 
 task.spawn(function()
     local Stats = game:GetService("Stats")
-    while true do
+    while hubAlive do
         local ok, ping = pcall(function()
             return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
         end)
@@ -11002,11 +11061,13 @@ end)
 
 -- ======================= EVENTOS DO JOGO =======================
 
-player.CharacterAdded:Connect(function(character)
+track(player.CharacterAdded:Connect(function(character)
     task.spawn(function()
+        if not hubAlive then return end
         character:WaitForChild("Humanoid", 10)
         character:WaitForChild("HumanoidRootPart", 10)
         task.wait(0.3)
+        if not hubAlive then return end
         local hum = character:FindFirstChildOfClass("Humanoid")
         if hum and walkOverride then
             hum.WalkSpeed = walkOverride
@@ -11020,7 +11081,7 @@ player.CharacterAdded:Connect(function(character)
         end
         refreshFlyButton()
     end)
-end)
+end))
 
 local function updatePlayerCount()
     playersLabel.Text = tostring(#Players:GetPlayers())
@@ -11417,7 +11478,7 @@ hubToggleButton.MouseButton1Click:Connect(function()
     root.Visible = not root.Visible
 end)
 
-UserInputService.InputBegan:Connect(function(input, processed)
+track(UserInputService.InputBegan:Connect(function(input, processed)
     if input.KeyCode == Enum.KeyCode.F1 then
         root.Visible = not root.Visible
         return
@@ -11434,14 +11495,46 @@ UserInputService.InputBegan:Connect(function(input, processed)
             setExtraToolSwitch(not flags.extraTool)
         end
     end
-end)
+end))
 
 -- Se o menu nativo do Roblox abrir (ESC), minimiza o hub junto.
 pcall(function()
-    game:GetService("GuiService").MenuOpened:Connect(function()
+    track(game:GetService("GuiService").MenuOpened:Connect(function()
         root.Visible = false
-    end)
+    end))
 end)
+
+-- ======================= DESLIGAR INSTÂNCIA =====================
+-- Chamado automaticamente quando o hub é executado novamente.
+HUB_ENV.DEXY_UNLOAD = function()
+    if not hubAlive then
+        return
+    end
+    hubAlive = false
+
+    pcall(stopFly)
+    pcall(stopFollow)
+    pcall(stopSpectate)
+    pcall(setNoclip, false)
+    pcall(setAntiVoid, false)
+    pcall(setAntiInvisible, false)
+
+    local risosStop = HUB_ENV.RISOS_STOP
+    if type(risosStop) == "function" then
+        pcall(risosStop)
+    end
+
+    for _, conn in ipairs(hubConnections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(hubConnections)
+
+    pcall(function()
+        gui:Destroy()
+    end)
+end
 
 -- ============================ STARTUP ==========================
 
